@@ -1,0 +1,2369 @@
+/*
+Lambda23 Notia styles.
+Self-contained: only Obsidian native variables (with fallbacks), no
+dependency on the Lambda23 Notia theme's private tokens, so the plugin
+behaves the same under the default theme.
+*/
+
+/* ─── Semantic pill palette (Notion select colours) ─────────────────── */
+body {
+	--notia-pill-gray-bg: #f0f0f2; --notia-pill-gray-fg: #5f5f66;
+	--notia-pill-brown-bg: #efe6de; --notia-pill-brown-fg: #6b4a35;
+	--notia-pill-orange-bg: #fae8d8; --notia-pill-orange-fg: #8a4b16;
+	--notia-pill-yellow-bg: #f7efd2; --notia-pill-yellow-fg: #7a5e14;
+	--notia-pill-green-bg: #e2f0e2; --notia-pill-green-fg: #256b35;
+	--notia-pill-blue-bg: #e1eef9; --notia-pill-blue-fg: #1f5c99;
+	--notia-pill-purple-bg: #ece6f7; --notia-pill-purple-fg: #5b4a8a;
+	--notia-pill-pink-bg: #f9e4ef; --notia-pill-pink-fg: #8a3a5e;
+	--notia-pill-red-bg: #fae3e3; --notia-pill-red-fg: #96322e;
+}
+body.theme-dark {
+	/* Translucent semantic fills over the neutral dark ground. */
+	--notia-pill-gray-bg: rgba(255, 255, 255, 0.09); --notia-pill-gray-fg: #d4d4d4;
+	--notia-pill-brown-bg: rgba(180, 130, 90, 0.2); --notia-pill-brown-fg: #e0bfa3;
+	--notia-pill-orange-bg: rgba(217, 115, 13, 0.2); --notia-pill-orange-fg: #f0b98a;
+	--notia-pill-yellow-bg: rgba(203, 145, 47, 0.2); --notia-pill-yellow-fg: #e8ce8a;
+	--notia-pill-green-bg: rgba(15, 123, 108, 0.24); --notia-pill-green-fg: #93d3a4;
+	--notia-pill-blue-bg: rgba(35, 131, 226, 0.22); --notia-pill-blue-fg: #8fc1ee;
+	--notia-pill-purple-bg: rgba(144, 101, 176, 0.24); --notia-pill-purple-fg: #bfa9e8;
+	--notia-pill-pink-bg: rgba(193, 76, 138, 0.22); --notia-pill-pink-fg: #e8a9c6;
+	--notia-pill-red-bg: rgba(235, 87, 87, 0.2); --notia-pill-red-fg: #eea9a5;
+}
+
+/* One pill spec everywhere: 24px, radius 6, 12px/500, hugs its text. */
+.notia-pill {
+	display: inline-flex;
+	align-items: center;
+	width: fit-content;
+	max-width: 180px;
+	flex: 0 0 auto;
+	align-self: flex-start;
+	height: 24px;
+	box-sizing: border-box;
+	border-radius: 6px;
+	padding: 0 8px;
+	font-size: 12px;
+	background: var(--notia-pill-bg, var(--background-modifier-hover));
+	color: var(--notia-pill-fg, var(--text-muted));
+	font-weight: 500;
+	line-height: 22px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	transition: opacity var(--notia-motion-fast) var(--notia-motion-ease);
+}
+.notia-pill--gray { --notia-pill-bg: var(--notia-pill-gray-bg); --notia-pill-fg: var(--notia-pill-gray-fg); }
+.notia-pill--brown { --notia-pill-bg: var(--notia-pill-brown-bg); --notia-pill-fg: var(--notia-pill-brown-fg); }
+.notia-pill--orange { --notia-pill-bg: var(--notia-pill-orange-bg); --notia-pill-fg: var(--notia-pill-orange-fg); }
+.notia-pill--yellow { --notia-pill-bg: var(--notia-pill-yellow-bg); --notia-pill-fg: var(--notia-pill-yellow-fg); }
+.notia-pill--green { --notia-pill-bg: var(--notia-pill-green-bg); --notia-pill-fg: var(--notia-pill-green-fg); }
+.notia-pill--blue { --notia-pill-bg: var(--notia-pill-blue-bg); --notia-pill-fg: var(--notia-pill-blue-fg); }
+.notia-pill--purple { --notia-pill-bg: var(--notia-pill-purple-bg); --notia-pill-fg: var(--notia-pill-purple-fg); }
+.notia-pill--pink { --notia-pill-bg: var(--notia-pill-pink-bg); --notia-pill-fg: var(--notia-pill-pink-fg); }
+.notia-pill--red { --notia-pill-bg: var(--notia-pill-red-bg); --notia-pill-fg: var(--notia-pill-red-fg); }
+
+/* Select-like longtext values become pills (properties + Bases).
+   The plugin adds .notia-pill + colour class to the element. */
+.bases-td .metadata-input-longtext.notia-pill { align-self: center; }
+.metadata-property .metadata-input-longtext.notia-pill,
+.bases-td .metadata-input-longtext.notia-pill,
+.bases-cards-line.notia-pill,
+.bases-kanban-card-line.notia-pill,
+.bases-group-value.notia-pill,
+.bases-list-item .bases-rendered-value.notia-pill {
+	max-width: 180px;
+}
+
+/* Type differentiation that works under any theme */
+.notia-prop-type-tags .multi-select-pill-content::before {
+	content: "#";
+	font-size: 11px;
+	opacity: 0.5;
+	margin-right: 2px;
+}
+.notia-prop-type-aliases .multi-select-pill {
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+	border: none;
+	border-radius: 6px;
+	padding: 0 8px;
+}
+
+/* Bases list icon chip: a quiet 24px page-icon slot with the title
+   initial, inside the 40px list row. Notion shows the page icon
+   bare; a full 28px grey tile per row read as an app-icon grid and
+   shouted over the title. The inset ring keeps the smaller tile
+   legible on the row's hover wash, in both colour schemes. */
+.notia-list-chip {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 24px;
+	height: 24px;
+	border-radius: 6px;
+	background: var(--background-modifier-hover);
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border);
+	color: var(--text-muted);
+	font-size: 12.5px;
+	font-weight: 600;
+	line-height: 1;
+	user-select: none;
+}
+body.is-mobile .notia-list-chip { width: 26px; height: 26px; }
+
+/* ─── Auto-hiding chrome (desktop; body classes from the plugin) ────── */
+/* Ribbon: leaves the layout, slides back over the sidebar on hover.
+   No layout jump on reveal — it overlays. */
+body.notia-autohide-ribbon .workspace-ribbon {
+	position: fixed;
+	left: 8px;
+	top: 6px;
+	bottom: 8px;
+	z-index: 40;
+	/* App parks the ribbon with a 40px top margin and a 46px width
+	   that clips its own icons once bordered; float it properly. */
+	margin: 0;
+	width: 52px;
+	border-radius: 12px;
+	transform: translateX(calc(-100% - 16px));
+	opacity: 0;
+	pointer-events: none;
+	transition: transform var(--notia-motion) var(--notia-motion-ease), opacity var(--notia-motion) var(--notia-motion-ease);
+}
+body.notia-autohide-ribbon.notia-reveal-ribbon .workspace-ribbon {
+	transform: translateX(0);
+	opacity: 1;
+	pointer-events: auto;
+	/* Top joint: the card's first icon (sidebar toggle) centres on
+	   the sidebar tab-strip row beside it instead of floating a
+	   half-row lower (top 6 + padding-top 2 + 32px toggle centres
+	   at 24px, the tab strip at 23px). */
+	padding-top: 2px;
+	/* One ground for the whole floating card — the toggle included;
+	   no element inside may wear a different grey (bug 17). */
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 14px;
+	box-shadow: 0 12px 32px rgba(15, 15, 15, 0.18),
+		0 2px 6px rgba(15, 15, 15, 0.08);
+	overflow: visible;
+}
+body.notia-autohide-ribbon .workspace-ribbon .sidebar-toggle-button {
+	background: transparent;
+	box-shadow: none;
+}
+/* Tab bar: pulled out of flow with a negative margin equal to its
+   measured height (--notia-tabbar-h set by the plugin), so the
+   breadcrumb header rises to the top and the bar overlays it. */
+body.notia-autohide-tabbar .mod-root .workspace-tab-header-container {
+	position: relative;
+	z-index: 39;
+	margin-bottom: calc(-1 * var(--notia-tabbar-h, 42px));
+	transform: translateY(-100%);
+	opacity: 0;
+	pointer-events: none;
+	transition: transform var(--notia-motion) var(--notia-motion-ease), opacity var(--notia-motion) var(--notia-motion-ease);
+}
+body.notia-autohide-tabbar.notia-reveal-tabbar .mod-root .workspace-tab-header-container {
+	transform: translateY(0);
+	opacity: 1;
+	pointer-events: auto;
+	box-shadow: 0 4px 16px rgba(15, 15, 15, 0.1);
+}
+/* Status bar: fixed to the bottom-right corner, slides down away. */
+body.notia-autohide-status-bar .status-bar {
+	transform: translateY(120%);
+	opacity: 0;
+	pointer-events: none;
+	transition: transform var(--notia-motion) var(--notia-motion-ease), opacity var(--notia-motion) var(--notia-motion-ease);
+}
+body.notia-autohide-status-bar.notia-reveal-status-bar .status-bar {
+	transform: translateY(0);
+	opacity: 1;
+	pointer-events: auto;
+}
+/* Floating status bar is a card, not a square strip glued to the
+   corner: inset, radius, hairline, soft shadow. */
+body.notia-autohide-status-bar .status-bar {
+	margin: 0 10px 10px 0;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+	background: var(--background-secondary);
+	box-shadow: 0 8px 24px rgba(15, 15, 15, 0.14),
+		0 1px 3px rgba(15, 15, 15, 0.08);
+}
+
+/* ─── Page cover + icon ─────────────────────────────────────────────── */
+.notia-page-header {
+	position: relative;
+	margin-bottom: 4px;
+}
+body .notia-page-header .notia-cover {
+	width: var(--notia-cover-w, 100%);
+	margin-left: var(--notia-cover-x, 0px);
+	height: 180px;
+	max-width: none;
+	object-fit: cover;
+	display: block;
+	border-radius: 0;
+}
+body.is-mobile body .notia-page-header .notia-cover { height: 120px; }
+.notia-page-icon {
+	font-size: 68px;
+	line-height: 1;
+	width: 76px;
+	height: 76px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin-top: 12px;
+	user-select: none;
+}
+.notia-page-header.has-cover .notia-page-icon {
+	margin-top: -42px;
+	position: relative;
+	z-index: 1;
+	/* A hairline ring + soft shadow so the icon sits on the
+	   cover/page seam instead of reading as a flat sticker. */
+	filter: drop-shadow(0 1px 3px rgba(15, 15, 15, 0.18));
+}
+.notia-page-icon img {
+	width: 72px;
+	height: 72px;
+	object-fit: contain;
+	border-radius: 12px;
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border);
+}
+body.is-mobile .notia-page-icon { font-size: 58px; width: 64px; height: 64px; }
+body.is-mobile .notia-page-icon img { width: 60px; height: 60px; }
+body.is-mobile .notia-page-header.has-cover .notia-page-icon {
+	margin-top: -32px;
+}
+
+/* ─── Block handles ─────────────────────────────────────────────────── */
+.notia-block-gutter {
+	position: absolute;
+	display: flex;
+	gap: 0;
+	align-items: flex-start;
+	z-index: 20;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity var(--notia-motion-fast) var(--notia-motion-ease);
+}
+.notia-block-gutter.is-compact .notia-block-btn:first-child { display: none; }
+.notia-block-gutter.is-visible {
+	opacity: 1;
+	pointer-events: auto;
+}
+.notia-block-btn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: none;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	border-radius: 6px;
+	cursor: grab;
+	transition: background-color var(--notia-motion-fast) var(--notia-motion-ease), color var(--notia-motion-fast) var(--notia-motion-ease);
+}
+.notia-block-btn:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+.notia-block-btn:active { cursor: grabbing; }
+.notia-block-btn .svg-icon { width: 16px; height: 16px; }
+body.is-mobile .notia-block-btn { width: 32px; height: 32px; }
+
+/* Empty-page placeholder (CM6 widget line) */
+.notia-empty-hint {
+	color: var(--text-faint);
+	pointer-events: none;
+	user-select: none;
+}
+
+/* ─── Sidebar new-page + ────────────────────────────────────────────── */
+.notia-new-page-btn {
+	display: none;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	margin-left: auto;
+	padding: 0;
+	border: none;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-faint);
+	border-radius: 4px;
+	cursor: pointer;
+	flex: none;
+}
+.nav-folder-title:hover .notia-new-page-btn,
+.nav-file-title:hover .notia-new-page-btn,
+.notia-new-page-btn:focus-visible {
+	display: flex;
+}
+.notia-new-page-btn:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+.notia-new-page-btn .svg-icon { width: 14px; height: 14px; }
+body.is-mobile .notia-new-page-btn { width: 32px; height: 32px; }
+
+/* Cover/icon modal */
+.notia-modal-input { width: 100%; }
+body.is-mobile .notia-modal-input { font-size: 16px; min-height: 44px; }
+
+/* Colour classes must outrank theme pill rules (equal-specificity
+   theme rules load after plugin styles), so restate the fill scoped.
+   The colour itself rides in --notia-pill-bg/fg from the class. */
+body .metadata-property .notia-pill[class*="notia-pill--"],
+body .bases-view .notia-pill[class*="notia-pill--"],
+body .markdown-rendered a.tag.notia-pill[class*="notia-pill--"],
+body .bases-group-value.notia-pill[class*="notia-pill--"] {
+	background: var(--notia-pill-bg);
+	color: var(--notia-pill-fg);
+}
+body .cm-hashtag.notia-hashtag {
+	background: var(--notia-pill-bg);
+	color: var(--notia-pill-fg);
+}
+
+/* cover/icon rows are rendered as the page header; hide the raw rows */
+.metadata-property.notia-hidden-prop { display: none; }
+
+/* Add icon / Add cover hover bar (zero layout space) */
+.notia-add-bar {
+	/* Owns the full button height: with the inline title off the
+	   properties follow directly, and a 28px bar centred 32px
+	   buttons overflowed 14px onto them (bug 36). */
+	min-height: 32px;
+	display: flex;
+	align-items: center;
+	position: relative;
+	z-index: 2;
+}
+.notia-add-bar .notia-header-actions {
+	height: auto;
+	align-items: center;
+}
+.notia-page-header.no-inline-title { margin-bottom: 2px; }
+.notia-page-header.no-inline-title.notia-add-bar { margin-top: 8px; }
+.notia-add-bar .notia-add-btn {
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity var(--notia-motion-fast) var(--notia-motion-ease);
+	background: transparent;
+	box-shadow: none;
+	border: none;
+	min-height: 0;
+	padding: 3px 8px;
+	font-size: 14px;
+	font-weight: 400;
+	color: var(--text-faint);
+	border-radius: 6px;
+	cursor: pointer;
+}
+.notia-add-bar.is-visible .notia-add-btn,
+.notia-add-bar:hover .notia-add-btn,
+.notia-add-bar:focus-within .notia-add-btn {
+	opacity: 1;
+	pointer-events: auto;
+}
+.notia-add-bar .notia-add-btn:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+}
+body.is-mobile .notia-add-bar .notia-add-btn {
+	opacity: 0.6;
+	pointer-events: auto;
+	min-height: 44px;
+}
+
+/* Page icon in the file tree */
+.notia-nav-icon {
+	flex: none;
+	width: 16px;
+	text-align: center;
+	font-size: 14px;
+	line-height: 1;
+	margin-inline-end: 4px;
+}
+
+/* Slash menu rows */
+.notia-slash-item {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.notia-slash-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 6px;
+	color: var(--text-muted);
+	flex: none;
+}
+.notia-slash-alias { font-variant-numeric: tabular-nums; }
+.notia-slash-icon .svg-icon { width: 16px; height: 16px; }
+.notia-slash-alias {
+	margin-left: auto;
+	color: var(--text-faint);
+	font-size: 12px;
+}
+
+/* Plugin buttons must not inherit theme button sizing */
+body .notia-new-page-btn,
+body .notia-block-btn { min-height: 0; }
+
+/* ─── v3 audit fixes ──────────────────────────────────────────────────
+   Plugin buttons must beat theme button rules (white-box bug): every
+   rule below is scoped under body .workspace / body so specificity
+   outranks the theme's :where(...) button styling. Notion look:
+   no fill, no shadow, grey icon, hover wash only. */
+body .workspace button.notia-new-page-btn,
+body .workspace button.notia-block-btn,
+body button.notia-block-btn,
+body .workspace button.notia-add-btn {
+	background: transparent;
+	box-shadow: none;
+	border: none;
+	padding: 0;
+	min-height: 0;
+	color: var(--text-faint);
+	font-weight: 400;
+}
+body .workspace button.notia-new-page-btn:hover,
+body .workspace button.notia-block-btn:hover,
+body button.notia-block-btn:hover,
+body .workspace button.notia-add-btn:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+	box-shadow: none;
+}
+body .workspace button.notia-add-btn { padding: 3px 8px; font-size: 14px; }
+/* drag handle keeps its grab cursor (see .notia-block-btn above) */
+.notia-block-btn .svg-icon, .notia-new-page-btn .svg-icon {
+	color: inherit;
+	stroke: currentColor;
+}
+
+/* Sidebar + : reserved slot, opacity reveal — title never shifts.
+   Keyboard focus reveals it too. Mobile: faint always-visible
+   button (chosen over long-press: discoverable, no gesture clash). */
+body .workspace .nav-files-container .notia-new-page-btn {
+	display: flex;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity var(--notia-motion-fast) var(--notia-motion-ease);
+}
+body .workspace .nav-folder-title:hover .notia-new-page-btn,
+body .workspace .nav-file-title:hover .notia-new-page-btn,
+body .workspace .notia-new-page-btn:focus-visible {
+	opacity: 1;
+	pointer-events: auto;
+}
+body.is-mobile .workspace .nav-files-container .notia-new-page-btn {
+	opacity: 0.45;
+	pointer-events: auto;
+	width: 40px;
+	height: 40px;
+}
+
+/* Sidebar icon slot: same width with or without a page icon */
+.notia-nav-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	min-width: 16px;
+	height: 18px;
+	align-self: center;
+	flex: none;
+}
+.notia-tree-icon, .notia-bookmark-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	align-self: center;
+	flex: none;
+}
+/* One gutter: the icon slot (16+4) replaces the theme's 20px label
+   padding, so file labels align with folder labels at every depth. */
+body.notia-nav-icons .nav-files-container .nav-file-title-content {
+	padding-inline-start: 0;
+}
+.notia-nav-icon.is-default { color: var(--text-faint); opacity: 0.55; }
+.notia-nav-icon.is-default .svg-icon { width: 15px; height: 15px; }
+
+/* Bases toolbar scrolls on mobile instead of bursting the pane. */
+body.is-mobile .bases-toolbar {
+	overflow-x: auto;
+	flex-wrap: nowrap;
+	scrollbar-width: none;
+	padding-right: 12px;
+}
+body.is-mobile .bases-toolbar::-webkit-scrollbar { display: none; }
+
+/* Chrome motion: 200ms, Notion-ish ease */
+body.notia-autohide-ribbon .workspace-ribbon,
+body.notia-autohide-tabbar .mod-root .workspace-tab-header-container,
+body.notia-autohide-status-bar .status-bar {
+	transition: transform var(--notia-motion) var(--notia-motion-ease), opacity var(--notia-motion) var(--notia-motion-ease);
+}
+
+/* Cover: clip horizontal overflow, gradient covers, mobile height
+   (fixes the dead `body.is-mobile body …` selector). */
+.notia-page-header { overflow: visible; }
+body .notia-page-header .notia-cover.is-gradient {
+	width: var(--notia-cover-w, 100%);
+	margin-left: var(--notia-cover-x, 0px);
+	height: 180px;
+}
+body.is-mobile .notia-page-header .notia-cover,
+body.is-mobile .notia-page-header .notia-cover.is-gradient {
+	height: clamp(100px, 32vw, 180px);
+}
+.markdown-source-view, .markdown-preview-view { overflow-x: clip; }
+
+/* Header hover actions (change/add), zero layout space when idle */
+.notia-header-actions {
+	display: flex;
+	gap: 2px;
+	height: 0;
+	position: relative;
+	z-index: 3;
+}
+.notia-page-header.has-cover .notia-header-actions {
+	position: absolute;
+	right: 12px;
+	bottom: 12px;
+	height: auto;
+}
+/* Cover + icon: the icon overlaps the cover seam by 42px, so
+   bottom:12 hung the buttons below the cover over the title. */
+.notia-page-header.has-cover.has-icon .notia-header-actions {
+	bottom: 54px;
+}
+/* Icon without cover: actions ride the header's top-right corner
+   instead of overflowing (height:0) onto the title/properties. */
+.notia-page-header.has-icon:not(.has-cover) .notia-header-actions {
+	position: absolute;
+	right: 0;
+	top: 12px;
+	height: auto;
+}
+.notia-header-actions .notia-add-btn {
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity var(--notia-motion-fast) var(--notia-motion-ease);
+	border-radius: 6px;
+}
+.notia-page-header.has-cover .notia-header-actions .notia-add-btn {
+	background: rgba(15, 15, 15, 0.45);
+	color: #ffffff;
+	backdrop-filter: blur(8px);
+	min-height: 28px;
+	font-size: 13px;
+}
+.notia-page-header.is-visible .notia-header-actions .notia-add-btn,
+.notia-page-header:hover .notia-header-actions .notia-add-btn,
+.notia-header-actions:focus-within .notia-add-btn {
+	opacity: 1;
+	pointer-events: auto;
+}
+body.is-mobile .notia-header-actions .notia-add-btn {
+	min-height: 44px;
+}
+body.is-mobile .notia-add-bar { min-height: 44px; }
+body.is-mobile .notia-page-header.has-cover.has-icon .notia-header-actions {
+	bottom: 44px;
+}
+body.is-mobile .notia-add-bar .notia-add-btn {
+	opacity: 0;
+	pointer-events: none;
+}
+body.is-mobile .notia-add-bar.is-visible .notia-add-btn {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+/* Mobile: 44px block-handle touch targets, tighter property rows,
+   pill × only while editing/focused */
+body.is-mobile .notia-block-btn { width: 44px; height: 44px; }
+body.is-mobile .metadata-property { min-height: 44px; }
+body.is-mobile .multi-select-pill-remove-button { opacity: 0; }
+body.is-mobile .metadata-container:focus-within .multi-select-pill-remove-button,
+body.is-mobile .multi-select-pill:focus-within .multi-select-pill-remove-button {
+	opacity: 0.7;
+}
+
+/* Empty property value: no placeholder scaffolding at rest —
+   the quiet "Empty" only appears while the row is hovered or
+   being edited, like the theme's native-placeholder rules. */
+.metadata-property-value.notia-empty-value::after {
+	content: attr(data-empty-label);
+	color: var(--text-faint);
+	font-size: 12.5px;
+	opacity: 0;
+	transition: opacity var(--notia-motion-fast) var(--notia-motion-ease);
+	/* Value position, never pushed to the far edge of the cell. */
+	order: -1;
+	margin-inline-end: auto;
+	flex: none;
+}
+body.is-mobile .metadata-property-value.notia-empty-value::after {
+	display: none;
+}
+.metadata-property:hover .metadata-property-value.notia-empty-value::after,
+.metadata-property:focus-within .metadata-property-value.notia-empty-value::after {
+	opacity: 1;
+}
+/* Select pill hover deepens the fill only, never the text */
+body .metadata-property .notia-pill:hover,
+body .bases-view .notia-pill:hover {
+	box-shadow: inset 0 0 0 999px rgba(0, 0, 0, 0.05);
+}
+body.theme-dark .metadata-property .notia-pill:hover,
+body.theme-dark .bases-view .notia-pill:hover {
+	box-shadow: inset 0 0 0 999px rgba(255, 255, 255, 0.06);
+}
+
+/* Slash menu description column */
+.notia-slash-text {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	min-width: 0;
+}
+.notia-slash-desc {
+	color: var(--text-muted);
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* ─── Icon / cover picker modal ─────────────────────────────────────
+   Notion-popover manners: one quiet surface, no boxes inside boxes.
+   Two sizes only — 32px controls, 40px emoji cells — one radius
+   family (8 controls, 10 tiles), hierarchy from space and weight.
+   Every button restates fill/shadow/border so theme button rules
+   cannot re-dress the picker. */
+.modal.notia-picker-modal {
+	width: min(520px, calc(100vw - 32px));
+	max-width: calc(100vw - 32px);
+	padding: 20px 20px 16px;
+	box-sizing: border-box;
+}
+.modal.notia-picker-modal.is-cover { width: min(560px, calc(100vw - 32px)); }
+.modal.notia-picker-modal .modal-header { padding: 0; }
+.modal.notia-picker-modal .modal-title {
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1.35;
+	margin: 0;
+	/* Clear of the close button; never clipped at the edge. */
+	padding-inline-end: 36px;
+}
+.modal.notia-picker-modal .modal-content { margin-top: 14px; }
+body .modal-container input.notia-modal-input {
+	width: 100%;
+	height: 36px;
+	min-height: 36px;
+	padding: 0 12px;
+	border: none;
+	border-radius: 8px;
+	background-color: var(--background-modifier-form-field);
+	box-shadow: var(--input-shadow);
+	color: var(--text-normal);
+	font-size: 14px;
+	box-sizing: border-box;
+}
+body .modal-container input.notia-modal-input:focus {
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border-focus);
+	outline: none;
+}
+body .modal-container input.notia-modal-input::placeholder {
+	color: var(--text-faint);
+}
+.notia-modal-preview { margin-top: 12px; }
+.notia-modal-preview:empty { display: none; }
+.notia-preview-cover {
+	width: 100%; height: 80px; object-fit: cover;
+	border-radius: 10px; display: block;
+}
+.notia-preview-icon-img {
+	width: 48px; height: 48px; object-fit: cover;
+	border-radius: 10px; display: block;
+	border: 1px solid var(--background-modifier-border);
+	box-sizing: border-box;
+}
+.notia-preview-icon {
+	display: flex; align-items: center; justify-content: center;
+	width: 48px; height: 48px; font-size: 30px; line-height: 1;
+	background: var(--background-modifier-hover);
+	border-radius: 10px;
+}
+.notia-modal-error {
+	margin-top: 8px;
+	color: var(--text-error);
+	font-size: 12.5px;
+	line-height: 1.45;
+}
+.notia-modal-error:empty { display: none; }
+.notia-picker-label {
+	margin: 18px 0 8px;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+	color: var(--text-muted);
+}
+
+/* Shared picker button reset + focus ring */
+body .modal-container button.notia-emoji-chip,
+body .modal-container button.notia-emoji-btn,
+body .modal-container button.notia-emoji-shuffle,
+body .modal-container button.notia-emoji-more,
+body .modal-container button.notia-auto-emoji-btn,
+body .modal-container button.notia-auto-emoji-again,
+body .modal-container button.notia-auto-emoji-settings,
+body .modal-container button.notia-gradient-btn,
+body .modal-container button.notia-vault-image-btn,
+body .modal-container .notia-picker-footer button {
+	box-shadow: none;
+	border: none;
+	cursor: pointer;
+	transition: background-color var(--notia-motion-fast) var(--notia-motion-ease), color var(--notia-motion-fast) var(--notia-motion-ease), transform var(--notia-motion-fast) var(--notia-motion-ease);
+}
+body .modal-container button.notia-emoji-chip:focus-visible,
+body .modal-container button.notia-emoji-btn:focus-visible,
+body .modal-container button.notia-emoji-shuffle:focus-visible,
+body .modal-container button.notia-emoji-more:focus-visible,
+body .modal-container button.notia-auto-emoji-btn:focus-visible,
+body .modal-container button.notia-auto-emoji-again:focus-visible,
+body .modal-container button.notia-auto-emoji-settings:focus-visible,
+body .modal-container button.notia-gradient-btn:focus-visible,
+body .modal-container button.notia-vault-image-btn:focus-visible,
+body .modal-container .notia-picker-footer button:focus-visible {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: 1px;
+}
+
+/* ✨ Pick for me: one quiet row, candidates are grid cells */
+.notia-auto-emoji-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-top: 16px;
+}
+body .modal-container button.notia-auto-emoji-btn {
+	height: 32px;
+	min-height: 32px;
+	padding: 0 12px;
+	border-radius: 8px;
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+	font-size: 13.5px;
+	font-weight: 500;
+}
+body .modal-container button.notia-auto-emoji-btn:hover:not(:disabled) {
+	background: var(--background-modifier-active-hover);
+}
+body .modal-container button.notia-auto-emoji-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.notia-auto-emoji-result {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	flex-wrap: wrap;
+}
+.notia-auto-emoji-hint {
+	font-size: 13px;
+	color: var(--text-muted);
+}
+body .modal-container button.notia-emoji-chip,
+body .modal-container button.notia-auto-emoji-btn,
+body .modal-container button.notia-auto-emoji-again,
+body .modal-container button.notia-auto-emoji-settings,
+body .modal-container button.notia-emoji-more,
+body .modal-container .notia-picker-footer button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1.2;
+}
+body .modal-container button.notia-auto-emoji-again,
+body .modal-container button.notia-auto-emoji-settings {
+	height: 32px;
+	min-height: 32px;
+	padding: 0 10px;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: 13px;
+	font-weight: 500;
+}
+body .modal-container button.notia-auto-emoji-again:hover,
+body .modal-container button.notia-auto-emoji-settings:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+.notia-auto-emoji-error {
+	color: var(--text-error);
+	font-size: 12.5px;
+}
+
+/* Search + random */
+.notia-emoji-search-row {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	margin-top: 14px;
+}
+.notia-emoji-search-row .notia-emoji-search { flex: 1; min-width: 0; }
+body .modal-container button.notia-emoji-shuffle {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px; height: 36px; min-height: 36px;
+	padding: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-muted);
+	flex: none;
+}
+body .modal-container button.notia-emoji-shuffle:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+body .modal-container button.notia-emoji-shuffle .svg-icon {
+	width: 18px; height: 18px;
+}
+
+/* Categories: one scrolling row of text tabs, never two rows of pills */
+.notia-emoji-chips {
+	display: flex;
+	flex-wrap: nowrap;
+	gap: 2px;
+	margin: 10px -4px 4px;
+	padding: 2px 4px;
+	overflow-x: auto;
+	scrollbar-width: none;
+	-webkit-mask-image: linear-gradient(
+		to right, black calc(100% - 24px), transparent);
+	mask-image: linear-gradient(
+		to right, black calc(100% - 24px), transparent);
+}
+.notia-emoji-chips::-webkit-scrollbar { display: none; }
+body .modal-container button.notia-emoji-chip {
+	flex: none;
+	height: 28px;
+	min-height: 28px;
+	padding: 0 8px;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: 13px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+body .modal-container button.notia-emoji-chip:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+body .modal-container button.notia-emoji-chip.is-active {
+	background: var(--background-modifier-active-hover);
+	color: var(--text-normal);
+	font-weight: 600;
+}
+
+/* Emoji grid: no border box, uniform cells, hover wash only */
+.notia-emoji-grid.is-picker {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+	gap: 2px;
+	max-height: 252px;
+	overflow-y: auto;
+	margin: 0 -2px;
+	padding: 2px;
+	scrollbar-width: thin;
+}
+.notia-emoji-grid.is-hidden { display: none; }
+body .modal-container button.notia-emoji-btn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 40px;
+	min-height: 40px;
+	padding: 0;
+	font-size: 22px;
+	line-height: 1;
+	background: transparent;
+	border-radius: 8px;
+}
+body .modal-container button.notia-auto-emoji-cand {
+	width: 40px;
+	flex: none;
+}
+body .modal-container button.notia-emoji-btn:hover {
+	background: var(--background-modifier-hover);
+}
+body .modal-container button.notia-emoji-btn:active {
+	transform: scale(0.97);
+}
+body .modal-container button.notia-emoji-btn.is-current {
+	background: var(--background-modifier-hover);
+	box-shadow: inset 0 0 0 1.5px var(--interactive-accent);
+}
+.notia-emoji-empty {
+	padding: 28px 0;
+	text-align: center;
+	font-size: 13.5px;
+	color: var(--text-muted);
+}
+.notia-emoji-empty.is-hidden { display: none; }
+body .modal-container button.notia-emoji-more {
+	width: 100%;
+	height: 32px;
+	min-height: 32px;
+	margin-top: 6px;
+	padding: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: 13px;
+	font-weight: 500;
+}
+body .modal-container button.notia-emoji-more:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+body .modal-container button.notia-emoji-more.is-hidden { display: none; }
+
+/* Cover gradients + vault images: one tile grid for both pickers */
+.notia-gradient-grid, .notia-vault-images {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+	gap: 8px;
+}
+body .modal-container button.notia-gradient-btn,
+body .modal-container button.notia-vault-image-btn {
+	width: 100%;
+	height: auto;
+	min-height: 0;
+	aspect-ratio: 16 / 10;
+	padding: 0;
+	border-radius: 10px;
+	overflow: hidden;
+	background: var(--background-modifier-hover);
+	border: 1px solid var(--background-modifier-border);
+	box-sizing: border-box;
+}
+.notia-vault-images.is-icon {
+	grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+}
+.notia-vault-images.is-icon button.notia-vault-image-btn {
+	aspect-ratio: 1;
+}
+body .modal-container button.notia-gradient-btn:hover,
+body .modal-container button.notia-vault-image-btn:hover {
+	border-color: var(--background-modifier-border-hover);
+}
+body .modal-container button.notia-gradient-btn:active,
+body .modal-container button.notia-vault-image-btn:active {
+	transform: scale(0.97);
+}
+.notia-vault-image-btn img {
+	width: 100%; height: 100%;
+	object-fit: cover; display: block;
+	transition: transform var(--notia-motion) var(--notia-motion-ease);
+}
+body .modal-container button.notia-vault-image-btn:hover img {
+	transform: scale(1.04);
+}
+
+/* Footer: remove sits apart, cancel/apply grouped right */
+.notia-picker-footer {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 18px;
+	padding-top: 14px;
+	border-top: 1px solid var(--background-modifier-border);
+}
+body .modal-container .notia-picker-footer button {
+	width: auto;
+	height: 32px;
+	min-height: 32px;
+	padding: 0 14px;
+	border-radius: 8px;
+	font-size: 13.5px;
+	font-weight: 500;
+}
+body .modal-container .notia-picker-footer button.notia-apply-btn {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+body .modal-container .notia-picker-footer button.notia-apply-btn:hover:not(:disabled) {
+	background: var(--interactive-accent-hover);
+}
+body .modal-container .notia-picker-footer button.notia-apply-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+body .modal-container .notia-picker-footer button.notia-cancel-btn {
+	margin-inline-start: auto;
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+body .modal-container .notia-picker-footer button.notia-cancel-btn:hover {
+	background: var(--background-modifier-active-hover);
+}
+body .modal-container .notia-picker-footer button.notia-remove-btn {
+	padding: 0 10px;
+	background: transparent;
+	color: var(--text-muted);
+}
+body .modal-container .notia-picker-footer button.notia-remove-btn:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-error);
+}
+
+/* Mobile parity: same layout, 44px targets, safe-area bottom */
+body.is-mobile .modal.notia-picker-modal {
+	width: calc(100vw - 16px);
+	max-width: calc(100vw - 16px);
+	padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+}
+body.is-mobile .modal.notia-picker-modal .modal-title {
+	padding-inline-start: 0;
+	margin-inline: 0;
+}
+body.is-mobile .modal.notia-picker-modal .modal-content {
+	margin-top: 10px;
+	margin-inline: 0;
+	padding-inline: 0;
+}
+body.is-mobile .modal-container .notia-picker-modal button.notia-emoji-chip,
+body.is-mobile .modal-container .notia-picker-modal button.notia-emoji-btn,
+body.is-mobile .modal-container .notia-picker-modal button.notia-emoji-shuffle,
+body.is-mobile .modal-container .notia-picker-modal button.notia-emoji-more,
+body.is-mobile .modal-container .notia-picker-modal button.notia-auto-emoji-btn,
+body.is-mobile .modal-container .notia-picker-modal button.notia-auto-emoji-again,
+body.is-mobile .modal-container .notia-picker-modal button.notia-auto-emoji-settings,
+body.is-mobile .modal-container .notia-picker-modal .notia-picker-footer button {
+	border: none;
+	border-radius: 8px;
+	box-shadow: none;
+	flex: none;
+}
+body.is-mobile .modal-container .notia-picker-modal button.notia-emoji-chip {
+	border-radius: 6px;
+}
+body.is-mobile .modal-container input.notia-modal-input {
+	border: none;
+	border-radius: 8px;
+	height: 44px;
+	min-height: 44px;
+	font-size: 16px;
+}
+body.is-mobile .modal-container button.notia-emoji-shuffle {
+	width: 44px; height: 44px; min-height: 44px;
+}
+body.is-mobile .modal-container button.notia-emoji-chip {
+	height: 44px; min-height: 44px; padding: 0 12px;
+}
+body.is-mobile .notia-emoji-grid.is-picker {
+	grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+	max-height: 280px;
+}
+body.is-mobile .modal-container button.notia-emoji-btn {
+	height: 44px; min-height: 44px;
+}
+body.is-mobile .modal-container button.notia-auto-emoji-cand { width: 44px; }
+body.is-mobile .modal-container button.notia-auto-emoji-btn,
+body.is-mobile .modal-container button.notia-auto-emoji-again,
+body.is-mobile .modal-container button.notia-auto-emoji-settings,
+body.is-mobile .modal-container button.notia-emoji-more,
+body.is-mobile .modal-container .notia-picker-footer button {
+	height: 44px; min-height: 44px;
+}
+.setting-item.is-disabled { opacity: 0.45; }
+
+/* ─── Bases list columns (40px rows, aligned meta) ───────────────────
+   The virtualiser measures content height, so min-height here is
+   what makes rows 40px instead of the app's 22px sentence lines
+   (48px on mobile, where the row is a touch target). Notion's
+   list keeps the title as the scan target and parks properties
+   at the far right; the old 300px fixed tag track starved the
+   title and left a dead band mid-row, so tags now yield first. */
+.bases-list-item-properties {
+	min-height: 40px;
+	align-items: center;
+	gap: 14px;
+}
+.bases-list-item {
+	width: 100%;
+	box-sizing: border-box;
+}
+.bases-list-item .notia-list-col-title {
+	flex: 1 1 0;
+	min-width: 0;
+	font-size: 14.5px;
+	font-weight: 500;
+	color: var(--text-normal);
+}
+.bases-list-item .notia-list-col-title .bases-rendered-value {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.bases-list-item .notia-list-col-status {
+	flex: 0 0 104px;
+}
+.bases-list-item .notia-list-col-date {
+	/* Right-aligned tabular dates: one clean right edge instead
+	   of a ragged one (12/18/2026 vs 3/1/2027). */
+	flex: 0 0 88px;
+	justify-content: flex-end;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+.bases-list-item .notia-list-col-tags {
+	flex: 0 1 208px;
+	min-width: 0;
+	overflow: hidden;
+	/* Extra tags dissolve at the track edge, never sliced. */
+	-webkit-mask-image: linear-gradient(to right,
+		black calc(100% - 40px), transparent calc(100% - 4px));
+	mask-image: linear-gradient(to right,
+		black calc(100% - 40px), transparent calc(100% - 4px));
+}
+.bases-list-item .notia-list-col-tags .value-list-container {
+	flex-wrap: nowrap;
+	overflow: hidden;
+}
+.bases-list-item .notia-list-col-meta {
+	flex: 0 1 auto;
+	max-width: 128px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+/* Mobile: taller touch rows, narrower meta tracks so the title
+   keeps at least half the phone width instead of truncating to
+   a few characters behind status + date. */
+body.is-mobile .bases-list-item-properties {
+	min-height: 48px;
+	gap: 10px;
+}
+body.is-mobile .bases-list-item .notia-list-col-title { font-size: 15px; }
+body.is-mobile .bases-list-item .notia-list-col-status { flex-basis: 96px; }
+body.is-mobile .bases-list-item .notia-list-col-date { flex-basis: 80px; }
+body.is-phone .bases-list-item .notia-list-col-tags { display: none; }
+body.is-phone .bases-list-item .notia-list-col-status { flex-basis: 92px; }
+body.is-phone .bases-list-item .notia-list-col-date { flex-basis: 76px; }
+/* Status pill: one 24px form, Not started included (gray fill). */
+.bases-list-item .notia-list-col-status .notia-pill {
+	height: 24px;
+	padding: 0 9px;
+}
+/* Tags sit one step quieter than status in the row hierarchy. */
+.bases-list-item .notia-list-col-tags .tag {
+	height: 22px;
+	font-size: 11.5px;
+	opacity: 0.88;
+}
+
+/* Mobile pills: 28px touch-friendly form */
+body.is-mobile .notia-pill {
+	height: 28px;
+	padding: 0 10px;
+}
+body.is-mobile .bases-list-item .notia-list-col-status .notia-pill {
+	height: 28px;
+}
+body.is-mobile .bases-list-item .notia-list-col-tags .tag {
+	height: 24px;
+}
+/* Cards are JS-fixed height and each property line is a 20px row;
+   a 24px (mobile 28px) pill overflows the line and its text gets
+   clipped at the bottom. Card pills match the row height. */
+.bases-cards-item .notia-pill,
+.bases-kanban-card .notia-pill,
+body.is-mobile .bases-cards-item .notia-pill,
+body.is-mobile .bases-kanban-card .notia-pill {
+	height: 20px;
+	line-height: 18px;
+	padding: 0 8px;
+}
+
+/* ─── One page icon: file tree / bookmarks / tab bar (19/20) ──────
+   Same 16px slot and baseline in all three places; emoji at 14px,
+   image icons clipped to the slot, default file glyph faint. */
+.notia-nav-icon .notia-icon-img,
+.notia-bookmark-icon .notia-icon-img,
+.notia-tab-icon .notia-icon-img {
+	width: 16px;
+	height: 16px;
+	object-fit: cover;
+	border-radius: 4px;
+	display: block;
+}
+.workspace-leaf-content[data-type="bookmarks"] .tree-item-icon.notia-bookmark-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	font-size: 14px;
+	line-height: 1;
+	color: var(--text-normal);
+}
+/* Specificity matters: app.css hides the icon slot on markdown
+   tabs (.workspace .mod-root .workspace-tab-header[data-type=
+   "markdown"] .workspace-tab-header-inner-icon, 0-5-0), which
+   silently beat the plain two-class rule — the emoji sat in the
+   DOM with display:none (round-3 dual review P1). Outrank it. */
+body .workspace .workspace-tabs .workspace-tab-header
+	.workspace-tab-header-inner-icon.notia-tab-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	flex: none;
+	font-size: 14px;
+	line-height: 1;
+}
+.workspace-tab-header-inner-icon.notia-tab-icon.is-default {
+	color: var(--text-faint);
+	opacity: 0.55;
+}
+.workspace-tab-header-inner-icon.notia-tab-icon.is-default .svg-icon {
+	width: 15px;
+	height: 15px;
+}
+
+/* ─── Cover reposition mode (Notion model) ──────────────────────────── */
+/* Inert outside the mode; inside, the whole cover is the drag
+   surface, with a centred hint and Save / Cancel bottom-right. */
+.notia-page-header.is-repositioning .notia-cover {
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-drag: none;
+}
+.notia-page-header.is-repositioning .notia-cover:active { cursor: grabbing; }
+.notia-page-header.is-repositioning .notia-header-actions { display: none; }
+.notia-reposition-hint {
+	position: absolute;
+	top: 72px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 4;
+	padding: 6px 14px;
+	border-radius: 8px;
+	background: rgba(15, 15, 15, 0.45);
+	color: #ffffff;
+	backdrop-filter: blur(8px);
+	font-size: 14px;
+	font-weight: 500;
+	pointer-events: none;
+	white-space: nowrap;
+}
+body.is-mobile .notia-reposition-hint {
+	top: 8px;
+	max-width: calc(100vw - 24px);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.notia-btn-hidden { display: none !important; }
+.notia-reposition-bar {
+	position: absolute;
+	right: 12px;
+	bottom: 12px;
+	z-index: 4;
+	display: flex;
+	gap: 2px;
+}
+.notia-reposition-bar .notia-add-btn {
+	background: rgba(15, 15, 15, 0.45);
+	color: #ffffff;
+	backdrop-filter: blur(8px);
+	min-height: 28px;
+	font-size: 13px;
+	border-radius: 6px;
+}
+body.is-mobile .notia-reposition-bar .notia-add-btn { min-height: 44px; }
+
+/* ─── Relative date colours ─────────────────────────────────────────── */
+/* Text colour only (no pill), so dates stay quiet in tables:
+   overdue red, today orange, tomorrow yellow-brown;
+   further out and non-deadline dates stay neutral. */
+.notia-date--overdue, .notia-date--overdue input,
+.notia-date--overdue .bases-rendered-value {
+	color: var(--notia-pill-red-fg);
+	font-weight: 600;
+}
+.notia-date--today, .notia-date--today input,
+.notia-date--today .bases-rendered-value {
+	color: var(--notia-pill-orange-fg);
+	font-weight: 600;
+}
+.notia-date--tomorrow, .notia-date--tomorrow input,
+.notia-date--tomorrow .bases-rendered-value {
+	color: var(--notia-pill-yellow-fg);
+}
+.notia-tree-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	margin-right: 4px;
+	font-size: 13px;
+	line-height: 1;
+}
+.notia-tree-icon .notia-icon-img {
+	width: 16px;
+	height: 16px;
+	object-fit: cover;
+	border-radius: 4px;
+}
+/* Inside the 24px chip an image icon fills more of the tile;
+   initial/emoji text sits at 13px, matched to the title. */
+.notia-list-chip .notia-icon-img {
+	width: 18px;
+	height: 18px;
+	object-fit: cover;
+	border-radius: 4px;
+}
+.notia-list-chip { font-size: 13px; }
+
+/* ─── Cover picker tabs + make-your-own generator ─────────────────────
+   Same quiet popover as the rest of the picker: preview first, one
+   main action, text tabs, no boxes inside boxes. The footer stays
+   put while the pane scrolls, so Apply is always reachable. */
+.modal.notia-picker-modal {
+	display: flex;
+	flex-direction: column;
+	max-height: calc(100dvh - 48px);
+}
+.modal.notia-picker-modal .modal-content {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+.notia-picker-scroll {
+	overflow-y: auto;
+	min-height: 0;
+	padding-bottom: 2px;
+}
+.notia-picker-pane.is-hidden,
+.notia-gen-more-pane.is-hidden,
+.notia-gen-title-pane.is-hidden { display: none; }
+
+.notia-picker-tabs {
+	display: flex;
+	gap: 2px;
+	padding: 3px;
+	margin-bottom: 14px;
+	border-radius: 10px;
+	background: var(--background-modifier-border);
+}
+body .modal-container button.notia-picker-tab {
+	flex: 1;
+	height: 32px;
+	min-height: 32px;
+	padding: 0 12px;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: 13.5px;
+	font-weight: 500;
+	cursor: pointer;
+}
+body .modal-container button.notia-picker-tab.is-active {
+	background: var(--text-normal);
+	color: var(--background-primary);
+	font-weight: 600;
+	box-shadow: 0 1px 4px rgba(15, 15, 15, 0.25);
+}
+body .modal-container button.notia-picker-tab:focus-visible,
+body .modal-container button.notia-gen-shuffle:focus-visible,
+body .modal-container button.notia-gen-dice:focus-visible,
+body .modal-container button.notia-gen-style-btn:focus-visible,
+body .modal-container button.notia-gen-palette-btn:focus-visible,
+body .modal-container button.notia-gen-chip:focus-visible,
+body .modal-container button.notia-gen-more:focus-visible {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: 1px;
+}
+
+/* Generator preview mirrors the page-header strip (full width,
+   180px, centre crop) so what you see is what the page shows —
+   a title placed where the strip crops it away is visible here
+   first, not after applying. */
+.notia-gen-preview {
+	border-radius: 10px;
+	overflow: hidden;
+	background: var(--background-modifier-hover);
+	line-height: 0;
+}
+.notia-gen-preview-img {
+	width: 100%;
+	height: 180px;
+	object-fit: cover;
+	object-position: 50% 50%;
+	display: block;
+}
+.notia-gen-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 12px;
+}
+body .modal-container button.notia-gen-shuffle {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	height: 36px;
+	min-height: 36px;
+	width: 36px;
+	padding: 0;
+	justify-content: center;
+	border: none;
+	border-radius: 8px;
+	box-shadow: none;
+	font-size: 14px;
+	font-weight: 600;
+	cursor: pointer;
+	flex: none;
+}
+.notia-gen-btn-icon { display: inline-flex; }
+.notia-gen-btn-icon svg { width: 15px; height: 15px; }
+body .modal-container input.notia-gen-seed { flex: 1; min-width: 0; }
+body .modal-container button.notia-gen-dice {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	min-height: 36px;
+	padding: 0;
+	border: none;
+	border-radius: 8px;
+	background: var(--background-modifier-hover);
+	box-shadow: none;
+	color: var(--text-muted);
+	cursor: pointer;
+	flex: none;
+}
+body .modal-container button.notia-gen-dice:hover {
+	background: var(--background-modifier-active-hover);
+	color: var(--text-normal);
+}
+.notia-gen-dice svg { width: 17px; height: 17px; }
+
+/* Style thumbnails: horizontal scroll, name under the image. */
+.notia-gen-styles {
+	display: flex;
+	gap: 8px;
+	overflow-x: auto;
+	padding: 2px 2px 6px;
+	scroll-snap-type: x proximity;
+}
+body .modal-container button.notia-gen-style-btn {
+	display: block;
+	flex: none;
+	width: 104px;
+	height: auto;
+	min-height: 0;
+	padding: 5px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+	background: transparent;
+	box-shadow: none;
+	cursor: pointer;
+	scroll-snap-align: start;
+	text-align: center;
+}
+.notia-gen-style-thumb {
+	width: 100%;
+	aspect-ratio: 5 / 2;
+	object-fit: cover;
+	border-radius: 6px;
+	display: block;
+}
+.notia-gen-style-name {
+	display: block;
+	margin-top: 5px;
+	font-size: 12.5px;
+	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+body .modal-container button.notia-gen-style-btn.is-active {
+	border-color: var(--interactive-accent);
+	box-shadow: 0 0 0 1px var(--interactive-accent);
+}
+body .modal-container button.notia-gen-style-btn.is-active .notia-gen-style-name {
+	color: var(--text-normal);
+	font-weight: 600;
+}
+
+/* Palette dots + custom colours. */
+.notia-gen-palettes {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 2px;
+}
+body .modal-container button.notia-gen-palette-btn {
+	width: 34px;
+	height: 34px;
+	min-height: 34px;
+	padding: 0;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 50%;
+	box-shadow: none;
+	cursor: pointer;
+}
+body .modal-container button.notia-gen-palette-btn.is-active {
+	border-color: var(--interactive-accent);
+	box-shadow: 0 0 0 2px var(--background-primary),
+		0 0 0 4px var(--interactive-accent);
+}
+.notia-gen-custom {
+	display: flex;
+	gap: 10px;
+	margin-top: 12px;
+}
+.notia-gen-color {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	font-size: 12.5px;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+body .modal-container input.notia-gen-color-input {
+	width: 100%;
+	height: 34px;
+	min-height: 34px;
+	padding: 3px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	background: transparent;
+	cursor: pointer;
+}
+
+/* Sliders, chips, toggles. */
+.notia-gen-sliders { margin-top: 6px; }
+.notia-gen-slider-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 36px;
+}
+.notia-gen-slider-label {
+	flex: 0 0 84px;
+	font-size: 13.5px;
+	color: var(--text-muted);
+}
+body .modal-container input.notia-gen-slider {
+	flex: 1;
+	min-width: 0;
+	height: 36px;
+	margin: 0;
+	-webkit-appearance: none;
+	appearance: none;
+	background: transparent;
+	cursor: pointer;
+}
+body .modal-container input.notia-gen-slider::-webkit-slider-runnable-track {
+	height: 4px;
+	border-radius: 2px;
+	background: linear-gradient(to right,
+		var(--interactive-accent) var(--notia-gen-fill, 50%),
+		var(--background-modifier-border) var(--notia-gen-fill, 50%));
+}
+body .modal-container input.notia-gen-slider::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	width: 18px;
+	height: 18px;
+	margin-top: -7px;
+	border-radius: 50%;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: 0 1px 3px rgba(15, 15, 15, 0.2);
+}
+body .modal-container input.notia-gen-slider::-moz-range-track {
+	height: 4px;
+	border-radius: 2px;
+	background: var(--background-modifier-border);
+}
+body .modal-container input.notia-gen-slider::-moz-range-progress {
+	height: 4px;
+	border-radius: 2px;
+	background: var(--interactive-accent);
+}
+body .modal-container input.notia-gen-slider::-moz-range-thumb {
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: 0 1px 3px rgba(15, 15, 15, 0.2);
+}
+.notia-gen-slider-value {
+	flex: 0 0 40px;
+	text-align: right;
+	font-size: 12.5px;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+.notia-gen-chip-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 8px 0;
+}
+.notia-gen-chip-label {
+	flex: 0 0 84px;
+	font-size: 13.5px;
+	color: var(--text-muted);
+}
+.notia-gen-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+body .modal-container button.notia-gen-chip {
+	height: 32px;
+	min-height: 32px;
+	padding: 0 12px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 999px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-normal);
+	font-size: 13.5px;
+	cursor: pointer;
+}
+body .modal-container button.notia-gen-chip:hover {
+	background: var(--background-modifier-hover);
+}
+body .modal-container button.notia-gen-chip.is-active {
+	background: var(--text-normal);
+	border-color: var(--text-normal);
+	color: var(--background-primary);
+	font-weight: 600;
+}
+.notia-gen-toggle {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	min-height: 40px;
+	font-size: 14px;
+	cursor: pointer;
+}
+body .modal-container input.notia-gen-toggle-input {
+	width: 20px;
+	height: 20px;
+	flex: none;
+	margin: 0;
+	cursor: pointer;
+}
+body .modal-container button.notia-gen-more {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+	height: 40px;
+	min-height: 40px;
+	margin-top: 10px;
+	padding: 0 2px;
+	border: none;
+	border-top: 1px solid var(--background-modifier-border);
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-normal);
+	font-size: 14px;
+	font-weight: 500;
+	cursor: pointer;
+}
+.notia-gen-more-icon {
+	display: inline-flex;
+	color: var(--text-muted);
+	transition: transform var(--notia-motion) var(--notia-motion-ease);
+}
+.notia-gen-more-icon svg { width: 16px; height: 16px; }
+body .modal-container button.notia-gen-more[aria-expanded="true"] .notia-gen-more-icon {
+	transform: rotate(180deg);
+}
+.notia-gen-title-pane { display: flex; flex-direction: column; gap: 8px; }
+.notia-gen-title-pane.is-hidden { display: none; }
+
+/* Phone: bottom sheet, 44px targets, 16px inputs (no iOS zoom). */
+body.is-mobile .modal-container.notia-picker-container-phone {
+	align-items: flex-end;
+	justify-content: center;
+	padding: 0;
+}
+body.is-mobile .modal.notia-picker-modal {
+	width: 100vw;
+	max-width: 100vw;
+	max-height: calc(100dvh - env(safe-area-inset-top) - 12px);
+	margin: 0;
+	border-radius: 16px 16px 0 0;
+	padding: 20px 16px calc(16px + env(safe-area-inset-bottom));
+}
+body.is-mobile .modal.notia-picker-modal .modal-header { position: relative; }
+body.is-mobile .modal.notia-picker-modal .modal-header::before {
+	content: '';
+	position: absolute;
+	top: -12px;
+	left: 50%;
+	width: 38px;
+	height: 5px;
+	border-radius: 999px;
+	background: var(--background-modifier-border);
+	transform: translateX(-50%);
+}
+body.is-mobile .modal-container .notia-picker-modal button.notia-picker-tab,
+body.is-mobile .modal-container .notia-picker-modal button.notia-gen-shuffle,
+body.is-mobile .modal-container .notia-picker-modal button.notia-gen-chip,
+body.is-mobile .modal-container .notia-picker-modal button.notia-gen-more {
+	height: 44px;
+	min-height: 44px;
+}
+body.is-mobile .modal-container .notia-picker-modal button.notia-gen-dice {
+	width: 44px;
+	height: 44px;
+	min-height: 44px;
+}
+body.is-mobile .modal-container .notia-picker-modal button.notia-gen-palette-btn {
+	width: 44px;
+	height: 44px;
+	min-height: 44px;
+}
+body.is-mobile .modal-container .notia-picker-modal input.notia-gen-color-input {
+	height: 44px;
+	min-height: 44px;
+}
+body.is-mobile .notia-gen-toggle { min-height: 44px; }
+body.is-mobile .notia-gen-slider-row { min-height: 44px; }
+body.is-mobile .modal-container input.notia-gen-slider {
+	height: 44px;
+	min-height: 44px;
+}
+body.is-mobile .notia-gen-preview-img {
+	height: clamp(100px, 32vw, 180px);
+}
+body.is-mobile .notia-gen-slider-label,
+body.is-mobile .notia-gen-chip-label { flex-basis: 72px; }
+
+/* Style head + expandable grid (2026-12-29) */
+.notia-gen-style-head { display:flex; align-items:center; justify-content:space-between; }
+body .modal-container button.notia-gen-expand { border:none; background:transparent; box-shadow:none; color:var(--text-muted); font-size:12.5px; cursor:pointer; padding:4px 6px; min-height:0; }
+body .modal-container button.notia-gen-expand:hover { color:var(--text-normal); }
+.notia-gen-styles.is-expanded { flex-wrap:wrap; overflow-x:visible; }
+.notia-gen-styles.is-expanded button.notia-gen-style-btn { flex:1 1 104px; max-width:150px; }
+.notia-list-chip { display:none !important; }
+
+/* ─── Cover picker, quiet pass (2026-12-29, unslop treat) ───────────
+   Diagnosis from the phone: boxes inside boxes (bordered style
+   cards, pill colour wells in square frames, a boxed Fine-tune
+   row), every control the same weight, and a segmented control
+   whose selected segment did not read. Fix at the source: no
+   borders where a thumbnail or swatch already is the surface,
+   hierarchy from space, iOS segmented manners (grey track, white
+   selected segment, muted unselected). Specificity is restated
+   with the modal class so theme/app button rules cannot re-dress
+   these controls back into boxes. */
+body .modal-container .modal.notia-picker-modal .notia-picker-label {
+	margin: 22px 0 10px;
+}
+body .modal-container .modal.notia-picker-modal .notia-gen-style-head .notia-picker-label {
+	margin-bottom: 10px;
+}
+
+/* Segmented control: grey track, white selected, grey unselected */
+body .modal-container .modal.notia-picker-modal .notia-picker-tabs {
+	gap: 0;
+	padding: 3px;
+	margin-bottom: 16px;
+	border-radius: 11px;
+	background: color-mix(in srgb, var(--text-normal) 8%, transparent);
+}
+body .modal-container .modal.notia-picker-modal button.notia-picker-tab {
+	height: 36px;
+	min-height: 36px;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: 14px;
+	font-weight: 500;
+	transition: background-color var(--notia-motion) var(--notia-motion-ease), color var(--notia-motion) var(--notia-motion-ease), opacity var(--notia-motion) var(--notia-motion-ease);
+}
+body .modal-container .modal.notia-picker-modal button.notia-picker-tab.is-active {
+	background: var(--background-elevated, var(--background-primary));
+	color: var(--text-normal);
+	font-weight: 600;
+	box-shadow: 0 1px 4px rgba(15, 15, 15, 0.14),
+		0 0 0 0.5px rgba(15, 15, 15, 0.05);
+}
+body .modal-container .modal.notia-picker-modal button.notia-picker-tab:active {
+	transform: none;
+}
+
+/* Preview + seed row: one surface, quiet icon buttons */
+body .modal-container .modal.notia-picker-modal .notia-gen-preview {
+	border-radius: 12px;
+}
+body .modal-container .modal.notia-picker-modal .notia-gen-actions {
+	margin-top: 14px;
+}
+body .modal-container .modal.notia-picker-modal button.notia-gen-shuffle,
+body .modal-container .modal.notia-picker-modal button.notia-gen-dice {
+	width: 40px;
+	height: 40px;
+	min-height: 40px;
+	border: none;
+	border-radius: 10px;
+	background: var(--background-modifier-hover);
+	box-shadow: none;
+	color: var(--text-muted);
+}
+body .modal-container .modal.notia-picker-modal button.notia-gen-shuffle:hover,
+body .modal-container .modal.notia-picker-modal button.notia-gen-dice:hover {
+	background: var(--background-modifier-active-hover);
+	color: var(--text-normal);
+}
+body .modal-container .modal.notia-picker-modal input.notia-gen-seed {
+	height: 40px;
+	min-height: 40px;
+	border-radius: 10px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Style thumbnails: the image is the card — no frame around it */
+body .modal-container .modal.notia-picker-modal .notia-gen-styles {
+	gap: 12px;
+	padding: 2px 2px 4px;
+	scrollbar-width: none;
+}
+body .modal-container .modal.notia-picker-modal .notia-gen-styles::-webkit-scrollbar {
+	display: none;
+}
+body .modal-container .modal.notia-picker-modal button.notia-gen-style-btn {
+	width: 108px;
+	padding: 0;
+	border: none;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+}
+body .modal-container .modal.notia-picker-modal .notia-gen-style-thumb {
+	border-radius: 10px;
+	box-shadow: inset 0 0 0 0.5px rgba(15, 15, 15, 0.08);
+}
+body .modal-container .modal.notia-picker-modal button.notia-gen-style-btn.is-active {
+	border: none;
+	box-shadow: none;
+}
+body .modal-container .modal.notia-picker-modal button.notia-gen-style-btn.is-active .notia-gen-style-thumb {
+	box-shadow: 0 0 0 2px var(--background-primary),
+		0 0 0 4px var(--interactive-accent);
+}
+body .modal-container .modal.notia-picker-modal .notia-gen-style-name {
+	margin-top: 6px;
+	font-size: 12px;
+}
+body .modal-container .modal.notia-picker-modal button.notia-gen-expand {
+	min-height: 32px;
+	padding: 4px 2px;
+	border: none;
+	background: transparent;
+	box-shadow: none;
+}
+
+/* Palette dots + custom colours: swatches, not framed pills */
+body .modal-container .modal.notia-picker-modal .notia-gen-palettes {
+	gap: 10px;
+	padding: 2px;
+}
+body .modal-container .modal.notia-picker-modal button.notia-gen-palette-btn {
+	border: none;
+	box-shadow: inset 0 0 0 0.5px rgba(15, 15, 15, 0.1);
+}
+body .modal-container .modal.notia-picker-modal .notia-gen-custom {
+	gap: 12px;
+	margin-top: 16px;
+}
+body .modal-container .modal.notia-picker-modal .notia-gen-color {
+	gap: 6px;
+	font-size: 11.5px;
+}
+body .modal-container .modal.notia-picker-modal input.notia-gen-color-input {
+	height: 38px;
+	min-height: 38px;
+	padding: 0;
+	border: none;
+	border-radius: 10px;
+	overflow: hidden;
+	background: transparent;
+	box-shadow: inset 0 0 0 0.5px rgba(15, 15, 15, 0.1);
+}
+body .modal-container .modal.notia-picker-modal input.notia-gen-color-input::-webkit-color-swatch-wrapper {
+	padding: 0;
+}
+body .modal-container .modal.notia-picker-modal input.notia-gen-color-input::-webkit-color-swatch {
+	border: none;
+	border-radius: 10px;
+}
+body .modal-container .modal.notia-picker-modal input.notia-gen-color-input::-moz-color-swatch {
+	border: none;
+	border-radius: 10px;
+}
+
+/* Sliders, chips, fold rows, toggle: hairlines and washes only */
+body .modal-container .modal.notia-picker-modal .notia-gen-sliders {
+	margin-top: 10px;
+}
+body .modal-container .modal.notia-picker-modal .notia-gen-slider-row {
+	min-height: 42px;
+}
+body .modal-container .modal.notia-picker-modal button.notia-gen-chip {
+	border: none;
+	background: var(--background-modifier-hover);
+	box-shadow: none;
+}
+body .modal-container .modal.notia-picker-modal button.notia-gen-chip.is-active {
+	background: var(--text-normal);
+	color: var(--background-primary);
+}
+body .modal-container .modal.notia-picker-modal button.notia-gen-more {
+	margin-top: 14px;
+	padding: 0 2px;
+	border: none;
+	border-top: 1px solid var(--background-modifier-border);
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+}
+body .modal-container .modal.notia-picker-modal input.notia-gen-toggle-input {
+	-webkit-appearance: none;
+	appearance: none;
+	position: relative;
+	width: 46px;
+	height: 28px;
+	border: none;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--text-normal) 16%, transparent);
+	box-shadow: none;
+	transition: background-color var(--notia-motion) var(--notia-motion-ease);
+}
+body .modal-container .modal.notia-picker-modal input.notia-gen-toggle-input::after {
+	content: '';
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	background: #ffffff;
+	box-shadow: 0 1px 3px rgba(15, 15, 15, 0.25);
+	transition: transform var(--notia-motion) var(--notia-motion-ease);
+}
+body .modal-container .modal.notia-picker-modal input.notia-gen-toggle-input:checked {
+	background: var(--interactive-accent);
+}
+body .modal-container .modal.notia-picker-modal input.notia-gen-toggle-input:checked::after {
+	transform: translateX(18px);
+}
+
+/* Presets tiles and footer join the same language */
+body .modal-container .modal.notia-picker-modal button.notia-gradient-btn,
+body .modal-container .modal.notia-picker-modal button.notia-vault-image-btn {
+	border: none;
+	border-radius: 10px;
+	box-shadow: inset 0 0 0 0.5px rgba(15, 15, 15, 0.08);
+}
+body .modal-container .modal.notia-picker-modal .notia-picker-footer {
+	margin-top: 22px;
+	padding-top: 16px;
+}
+body .modal-container .modal.notia-picker-modal .notia-picker-footer button {
+	border-radius: 10px;
+}
+
+/* Phone: bottom sheet with air — 18px gutters, 44px targets,
+   expanded styles as a calm 3-column grid */
+body.is-mobile .modal.notia-picker-modal {
+	border-radius: 20px 20px 0 0;
+	padding: 22px 18px calc(18px + env(safe-area-inset-bottom));
+}
+body.is-mobile .modal.notia-picker-modal .modal-title {
+	font-size: 17px;
+}
+body.is-mobile .modal-container .modal.notia-picker-modal button.notia-picker-tab {
+	height: 44px;
+	min-height: 44px;
+}
+body.is-mobile .modal-container .modal.notia-picker-modal button.notia-gen-shuffle,
+body.is-mobile .modal-container .modal.notia-picker-modal button.notia-gen-dice {
+	width: 44px;
+	height: 44px;
+	min-height: 44px;
+}
+body.is-mobile .modal-container .modal.notia-picker-modal input.notia-gen-seed {
+	height: 44px;
+	min-height: 44px;
+}
+body.is-mobile .modal-container .modal.notia-picker-modal button.notia-gen-style-btn {
+	width: 112px;
+}
+body.is-mobile .modal-container .modal.notia-picker-modal .notia-gen-styles.is-expanded {
+	gap: 16px 12px;
+}
+body.is-mobile .modal-container .modal.notia-picker-modal .notia-gen-styles.is-expanded button.notia-gen-style-btn {
+	flex: 0 0 calc((100% - 24px) / 3);
+	width: auto;
+	max-width: none;
+}
+body.is-mobile .modal-container .modal.notia-picker-modal input.notia-gen-color-input {
+	height: 44px;
+	min-height: 44px;
+}
+body.is-mobile .modal-container .modal.notia-picker-modal .notia-gen-slider-row {
+	min-height: 48px;
+}
+body.is-mobile .modal-container .modal.notia-picker-modal .notia-picker-footer button {
+	height: 48px;
+	min-height: 48px;
+	padding: 0 20px;
+}
+
+/* Mobile Bases list without the theme: same simple list — no
+   card fill, border, radius or shadow on rows (2026-12-29). */
+body.is-mobile .bases-list-item {
+	background: transparent;
+	border: none;
+	border-bottom: 1px solid var(--background-modifier-border);
+	border-radius: 0;
+	box-shadow: none;
+	margin: 0;
+}
+body.is-mobile .bases-list-item:last-child { border-bottom: none; }
+
+/* ─── Motion system (one curve, three durations) ─────────────────────
+   Every transition/animation in this file rides these variables;
+   reduced motion zeroes the durations in this one place instead
+   of scattering transition:none overrides. */
+body {
+	--notia-motion-ease: cubic-bezier(0.2, 0, 0, 1);
+	--notia-motion-fast: 80ms;
+	--notia-motion: 160ms;
+	--notia-motion-slow: 240ms;
+}
+@media (prefers-reduced-motion: reduce) {
+	body {
+		--notia-motion-fast: 0ms;
+		--notia-motion: 0ms;
+		--notia-motion-slow: 0ms;
+	}
+}
+@keyframes notia-pop-in {
+	from { opacity: 0; transform: translateY(4px); }
+	to { opacity: 1; transform: translateY(0); }
+}
+.modal.notia-picker-modal {
+	animation: notia-pop-in var(--notia-motion-slow) var(--notia-motion-ease);
+}
+/* Appear/disappear: fade + small displacement, never a jump. */
+.notia-block-gutter {
+	transform: translateX(-3px);
+	transition: opacity var(--notia-motion-fast) var(--notia-motion-ease),
+		transform var(--notia-motion-fast) var(--notia-motion-ease);
+}
+.notia-block-gutter.is-visible { transform: translateX(0); }
+.notia-header-actions .notia-add-btn,
+.notia-add-bar .notia-add-btn {
+	transform: translateY(2px);
+	transition: opacity var(--notia-motion-fast) var(--notia-motion-ease),
+		transform var(--notia-motion-fast) var(--notia-motion-ease),
+		background-color var(--notia-motion-fast) var(--notia-motion-ease),
+		color var(--notia-motion-fast) var(--notia-motion-ease);
+}
+.notia-page-header.is-visible .notia-header-actions .notia-add-btn,
+.notia-page-header:hover .notia-header-actions .notia-add-btn,
+.notia-header-actions:focus-within .notia-add-btn,
+.notia-add-bar.is-visible .notia-add-btn,
+.notia-add-bar:hover .notia-add-btn,
+.notia-add-bar:focus-within .notia-add-btn {
+	transform: translateY(0);
+}
+/* Pill colour changes cross-fade instead of snapping. */
+.notia-pill, .cm-hashtag.notia-hashtag {
+	transition: background-color var(--notia-motion-fast) var(--notia-motion-ease),
+		color var(--notia-motion-fast) var(--notia-motion-ease),
+		opacity var(--notia-motion-fast) var(--notia-motion-ease);
+}
+/* Pressed feedback: one scale everywhere. */
+body .modal-container button.notia-emoji-btn:active,
+body .modal-container button.notia-gradient-btn:active,
+body .modal-container button.notia-vault-image-btn:active,
+body .modal-container .notia-picker-footer button:active:not(:disabled),
+.notia-block-btn:active, .notia-new-page-btn:active,
+.notia-add-btn:active, .notia-page-icon:active {
+	transform: scale(0.97);
+}
+
+.notia-page-header.has-cover .notia-cover { cursor: pointer; }
+.notia-page-header.is-repositioning::before { display: none; }
+.notia-page-header.is-repositioning .notia-cover { cursor: grab; }
+/* Page icon is a button now (click opens the picker). */
+body button.notia-page-icon {
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	padding: 0;
+	cursor: pointer;
+	border-radius: 12px;
+	transition: transform var(--notia-motion-fast) var(--notia-motion-ease),
+		background-color var(--notia-motion-fast) var(--notia-motion-ease);
+}
+body button.notia-page-icon:hover {
+	background: var(--background-modifier-hover);
+}
+
+/* ─── Block handle cursors ─────────────────────────────────────────── */
+.notia-block-btn.is-add { cursor: pointer; }
+.notia-block-btn.is-grip { cursor: grab; }
+.notia-block-btn.is-grip:active { cursor: grabbing; }
+
+/* ─── Picker selection / vault search / current label ──────────────── */
+body .modal-container button.notia-gradient-btn.is-selected,
+body .modal-container button.notia-vault-image-btn.is-selected,
+body .modal-container button.notia-emoji-btn.is-selected {
+	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
+.notia-current-label {
+	margin-top: 6px;
+	font-size: 12px;
+	color: var(--text-faint);
+}
+.notia-vault-search { margin-bottom: 8px; }
+.notia-vault-empty {
+	padding: 20px 0;
+	text-align: center;
+	font-size: 13.5px;
+	color: var(--text-muted);
+}
+.notia-vault-empty.is-hidden, .notia-vault-images.is-hidden,
+.notia-vault-more.is-hidden { display: none; }
+body .modal-container button.notia-vault-more {
+	width: 100%;
+	height: 32px;
+	min-height: 32px;
+	margin-top: 8px;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: 13px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background-color var(--notia-motion-fast) var(--notia-motion-ease),
+		color var(--notia-motion-fast) var(--notia-motion-ease),
+		transform var(--notia-motion-fast) var(--notia-motion-ease);
+}
+body .modal-container button.notia-vault-more:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+body.is-mobile .modal-container button.notia-vault-more {
+	height: 44px; min-height: 44px;
+}
+body .modal-container .notia-picker-footer button:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+/* Undo action inside a Notice + settings slash banner */
+.notice .notia-undo-btn {
+	margin-inline-start: 10px;
+	padding: 2px 10px;
+	border: none;
+	border-radius: 6px;
+	background: var(--background-modifier-hover);
+	box-shadow: none;
+	color: var(--text-normal);
+	font-weight: 600;
+	cursor: pointer;
+	transition: background-color var(--notia-motion-fast) var(--notia-motion-ease),
+		transform var(--notia-motion-fast) var(--notia-motion-ease);
+}
+.notice .notia-undo-btn:active { transform: scale(0.97); }
+.notice .notia-undo-btn:disabled { opacity: 0.45; cursor: default; }
+.setting-item.notia-slash-banner .setting-item-control {
+	flex-wrap: wrap;
+	gap: 8px;
+}
+body.is-mobile .setting-item.notia-slash-banner .setting-item-control button {
+	min-height: 44px;
+}
+
+/* 390px phones: picker footer never squeezes off-screen */
+@media (max-width: 420px) {
+	.notia-picker-footer { flex-wrap: wrap; }
+	body .modal-container .notia-picker-footer button {
+		padding: 0 10px;
+	}
+	.notia-gradient-grid, .notia-vault-images {
+		grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+	}
+}
+/* Icon button must outrank theme button dressing (white-box bug):
+   bare emoji at page-icon size, no fill/shadow/border. */
+body .workspace button.notia-page-icon {
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	padding: 0;
+	min-height: 0;
+	font-size: 68px;
+	line-height: 1;
+	color: var(--text-normal);
+}
+body .workspace button.notia-page-icon:hover {
+	background: var(--background-modifier-hover);
+	box-shadow: none;
+}
+body.is-mobile .workspace button.notia-page-icon { font-size: 58px; }
+
+/* ─── Ambient cover extension ───────────────────────────────────
+   Third pass (2026-12-29), after studying how others avoid a
+   seam: Apple Music's background IS the artwork layered and
+   Gaussian-blurred (not a sampled flat colour); Pixel Banner
+   and Quire fade the banner image itself out with a mask
+   instead of painting colour over the page; Arc lays grain
+   over its gradient so no band edge survives. A flat
+   main-colour gradient butting against the cover's top edge
+   always showed a line: the colour never matched the image's
+   top row and the gradient peak read as a band.
+
+   So: the cover image itself (--notia-cover-ambient, stamped
+   by the plugin) is blurred, mask-faded upward into the page
+   ground (top stays clean white, only a colour shadow near
+   the cover), the cover's own top edge feathers into that
+   blurred layer, and a whisper of grain dithers what is left.
+   No cover -> no class -> original plain ground. */
+.notia-cover-tint .notia-page-header.has-cover::before {
+	content: "";
+	position: absolute;
+	top: -360px;
+	left: var(--notia-cover-x, 0px);
+	width: var(--notia-cover-w, 100%);
+	height: 560px;
+	background-color: color-mix(in srgb,
+		var(--notia-cover-main, transparent) 22%, transparent);
+	background-image: var(--notia-cover-ambient, none);
+	background-size: cover;
+	background-position: 50% var(--notia-cover-pos, 50%);
+	filter: blur(56px) saturate(1.12);
+	transform: scale(1.18);
+	transform-origin: 50% 72%;
+	opacity: 0.4;
+	-webkit-mask-image: linear-gradient(to bottom,
+		transparent 0,
+		transparent 42%,
+		rgba(0, 0, 0, 0.28) 56%,
+		rgba(0, 0, 0, 0.72) 64%,
+		black 70%,
+		black 76%,
+		transparent 99%);
+	mask-image: linear-gradient(to bottom,
+		transparent 0,
+		transparent 42%,
+		rgba(0, 0, 0, 0.28) 56%,
+		rgba(0, 0, 0, 0.72) 64%,
+		black 70%,
+		black 76%,
+		transparent 99%);
+	pointer-events: none;
+	z-index: -1;
+}
+body.theme-dark .notia-cover-tint .notia-page-header.has-cover::before {
+	filter: blur(56px) saturate(0.92) brightness(0.82);
+	opacity: 0.4;
+}
+/* Grain (Arc's trick): 3% noise over the ambient zone breaks
+   up any remaining gradient steps so the eye finds no edge. */
+.notia-cover-tint .notia-page-header.has-cover::after {
+	content: "";
+	position: absolute;
+	top: -360px;
+	left: var(--notia-cover-x, 0px);
+	width: var(--notia-cover-w, 100%);
+	height: 560px;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+	opacity: 0.035;
+	mix-blend-mode: overlay;
+	-webkit-mask-image: linear-gradient(to bottom,
+		transparent 42%, black 66%, black 76%, transparent 99%);
+	mask-image: linear-gradient(to bottom,
+		transparent 42%, black 66%, black 76%, transparent 99%);
+	pointer-events: none;
+	z-index: 0;
+}
+/* The cover dissolves upward into its own blurred extension
+   (mask feather, Quire-style) instead of ending in a hard
+   rectangle edge. Reposition mode shows the true edge. */
+.notia-cover-tint .notia-page-header.has-cover .notia-cover {
+	-webkit-mask-image: linear-gradient(to bottom,
+		transparent 0,
+		rgba(0, 0, 0, 0.45) 36px,
+		black 98px);
+	mask-image: linear-gradient(to bottom,
+		transparent 0,
+		rgba(0, 0, 0, 0.45) 36px,
+		black 98px);
+}
+.notia-cover-tint .notia-page-header.is-repositioning::before,
+.notia-cover-tint .notia-page-header.is-repositioning::after {
+	display: none;
+}
+.notia-cover-tint .notia-page-header.is-repositioning .notia-cover {
+	-webkit-mask-image: none;
+	mask-image: none;
+}

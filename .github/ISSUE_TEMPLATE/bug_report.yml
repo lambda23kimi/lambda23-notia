@@ -1,0 +1,94 @@
+name: Bug report
+description: Report a problem with Lambda23 Notia (plugin)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please fill in the versions and platform below —
+        most Notia issues depend on them, and it saves a round of questions.
+  - type: input
+    id: obsidian-version
+    attributes:
+      label: Obsidian version
+      description: Settings → About → Version (for example 1.9.0).
+      placeholder: "1.9.0"
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: Settings → Community plugins → Lambda23 Notia (for example 0.4.16).
+      placeholder: "0.4.16"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Desktop — macOS
+        - Desktop — Windows
+        - Desktop — Linux
+        - iOS
+        - Android
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Notia?
+      options:
+        - Page cover / icon
+        - Property pills / date colours
+        - Block handles
+        - Slash menu
+        - Auto-hiding interface bars
+        - Sidebar touches / empty-page hint
+        - Settings
+        - Not specific to one part
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What did you do, step by step? A minimal note (frontmatter included) that triggers the issue helps a lot.
+      placeholder: |
+        1. Open a note with `icon: 🚀` in the frontmatter
+        2. Hover the title
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What actually happened?
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots / screen recording
+      description: Drag images or a short recording here. For mobile layout issues this is especially helpful.
+  - type: textarea
+    id: console-errors
+    attributes:
+      label: Console errors
+      description: On desktop, open the developer console with Ctrl+Shift+I (Cmd+Option+I on macOS) and paste any red errors that appear when the issue happens.
+      render: text
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Anything else — theme (the Lambda23 Notia theme or another), other plugins enabled, vault size, whether it happens in a fresh vault, etc.
