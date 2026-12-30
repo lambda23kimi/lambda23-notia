@@ -2,9 +2,9 @@
 
 *Notia（ノーティア、NOH-tee-a）。ギリシャ語 nótia「南風」に由来します。Notion の視覚言語へのオマージュです。Notion Labs, Inc. とは無関係です。*
 
-[English](README.md) · [简体中文](README.zh.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Español](README.es.md)
+[English](README.md) · [简体中文](README.zh.md) · [繁體中文](README.zh-TW.md) · **日本語** · [Español](README.es.md)
 
-![Lambda23 Notia](screenshots/final-cover.png)
+![Notia：データベースページのように読める Bases テーブル。status、priority、タグはカラーピル](https://raw.githubusercontent.com/lambda23kimi/lambda23-notia-theme/main/screenshots/main.png)
 
 [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme)) テーマのコンパニオンプラグインです。他のテーマでも単体で使えます。
 ページカバーとアイコン、意味色ピル、ブロックハンドル、スラッシュメニュー、

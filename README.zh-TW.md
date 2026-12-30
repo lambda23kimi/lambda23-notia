@@ -2,9 +2,9 @@
 
 *Notia，讀作 NOH-tee-a，取希臘語 nótia「南風」之意。致敬 Notion 的視覺語言，與 Notion Labs, Inc. 無隸屬關係。*
 
-[English](README.md) · [简体中文](README.zh.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Español](README.es.md)
+[English](README.md) · [简体中文](README.zh.md) · **繁體中文** · [日本語](README.ja.md) · [Español](README.es.md)
 
-![Lambda23 Notia](screenshots/final-cover.png)
+![Notia：Bases 表格被重塑成資料庫頁面，status、priority 與標籤都是彩色 pill](https://raw.githubusercontent.com/lambda23kimi/lambda23-notia-theme/main/screenshots/main.png)
 
 這是 [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme)) 主題的配套外掛，在其他主題下也能單獨使用：頁面封面與
 圖示、屬性語義色、區塊把手、斜線選單、懸浮喚出的隱藏欄。盡可能原生、

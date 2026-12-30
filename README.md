@@ -2,9 +2,9 @@
 
 *Notia — pronounced NOH-tee-a, after the Greek nótia, the warm south wind. A tribute to Notion's visual language; not affiliated with Notion Labs, Inc.*
 
-[English](README.md) · [简体中文](README.zh.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Español](README.es.md)
+**English** · [简体中文](README.zh.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Español](README.es.md)
 
-![Lambda23 Notia](screenshots/final-cover.png)
+![Notia: a Bases table restyled to read like a database page, with status, priority and tag pills](https://raw.githubusercontent.com/lambda23kimi/lambda23-notia-theme/main/screenshots/main.png)
 
 The companion plugin for the [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme))
 theme, and it works on its own under other themes too. A page gets a cover
