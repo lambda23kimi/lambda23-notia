@@ -62,6 +62,17 @@
 - 側欄 `+` 新增頁、頁面圖示進檔案樹。
 - 自動隱藏圖示欄/狀態欄，滑鼠靠近邊緣或鍵盤焦點落入時再出現；分頁欄預設不隱藏，可在設定開啟（桌面端）。
 
+```yaml
+---
+cover: gradient-dawn
+icon: 🚀
+status: In progress
+priority: High
+---
+```
+
+封面預設 token（13 個漸層如 `gradient-dawn`，加安靜的圖案如 `pattern-dots`、`pattern-grid`、`pattern-hills`）只是 frontmatter 純文字，解除安裝無害。
+
 功能全部預設開啟、零配置（分頁欄自動隱藏除外），開關在外掛設定並跟隨 App 語言，關掉任一開關會清掉它注入的一切。無遙測、
 不建全庫索引。Markdown 永遠是純 Markdown。
 

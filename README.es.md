@@ -78,6 +78,17 @@ sin el plugin la portada no se muestra. Tu nota no se toca en ningún caso.
   borde o al recibir foco; las pestañas quedan visibles por defecto
   y pueden ocultarse desde los ajustes (escritorio).
 
+```yaml
+---
+cover: gradient-dawn
+icon: 🚀
+status: In progress
+priority: High
+---
+```
+
+Los tokens de portada (13 degradados como `gradient-dawn` y patrones tranquilos como `pattern-dots`, `pattern-grid`, `pattern-hills`) son texto plano en el frontmatter; desinstalar no deja daño.
+
 Todas las funciones activadas por defecto, cero configuración (salvo ocultar las pestañas); apagar un interruptor elimina todo lo que añadió. Sin
 telemetría, sin índice del almacén. Tu Markdown sigue plano.
 
