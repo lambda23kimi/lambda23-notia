@@ -1,33 +1,34 @@
 # Lambda23 Notia
 
-*Notia — pronounced NOH-tee-a, after the Greek nótia, the warm south wind: present, but never in your way. A tribute to Notion's visual language; not affiliated with Notion Labs, Inc.*
+*Notia — pronounced NOH-tee-a, after the Greek nótia, the warm south wind. A tribute to Notion's visual language; not affiliated with Notion Labs, Inc.*
 
 [English](README.md) · [简体中文](README.zh.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Español](README.es.md)
 
 ![Lambda23 Notia](screenshots/final-cover.png)
 
 The companion plugin for the [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme))
-theme — and it works on its own under other themes too. I built it so a page
-can have a cover and an icon, properties can be read at a glance, and
-the interface bars can get out of the way until you reach for it. As native,
+theme, and it works on its own under other themes too. A page gets a cover
+and an icon, properties read at a glance, and the interface bars get out
+of the way until you reach for them. As native,
 elegant and invisible as I could make it, and never in your way.
 
 ![Demo](screenshots/demo.gif)
 
-## Two features I especially like
+## Highlights
 
-### ✨ Pick for me — let a model choose the page emoji
+### ✨ Let Jev pick your emoji
 
 ![Pick for me suggesting emoji candidates in the icon picker](screenshots/listing/listing-auto-emoji.png)
 
-Choosing an icon is the kind of small decision I kept putting off, so I
-taught the picker to ask a model. Open a page's icon, tap **✨ Pick for
-me**, and it reads the note — how much is up to you — and offers a short
-ranked list from a curated set of about 250 emoji. Tap one, hit Apply,
-done. If more candidates came back, **Other options** pages through them
-without a second request.
+Choosing an icon is the kind of small decision I kept putting off, so Jev
+picks instead. Jev is System One's fast decision model, and the plugin is
+tuned for it by default. Open a page's icon, tap **✨ Pick for me**, and
+it reads the note (how much is up to you) and offers a short ranked list
+from a curated set of about 250 emoji. Tap one, hit Apply, done. If more
+candidates came back, **Other options** pages through them without a
+second request. Other models work too; see the first bullet below.
 
-- **Off by default, bring your own endpoint**: you supply the address (System One, or any OpenAI-compatible chat endpoint — a local model server works too), the model name and your API key. Whatever your provider charges per call is between you and them; the plugin adds no account and no middleman.
+- **Off by default, bring your own endpoint**: you supply the address (System One, or any OpenAI-compatible chat endpoint — a local model server works too), the model name and your API key. Whatever your provider charges per call is between you and them.
 - **Where the key lives**: on Obsidian 1.11.4 or newer, in Obsidian's Keychain; on older versions, in the plugin's data file instead, and the settings page tells you so.
 - **Address format**: a remote endpoint has to be https — plain http only works for a local server (localhost / 127.0.0.1). For an OpenAI-compatible endpoint, give me a base URL ending in `/v1` (I append `/chat/completions`) or the full `…/chat/completions` address; a bare host gets `/v1/chat/completions` appended, so a provider whose path follows neither shape won't work.
 - **Confirmed before anything is sent**: nothing goes out until you tap the button, and the first tap shows the scope and the destination address before anything leaves; change the scope or the URL and it asks again.
@@ -40,7 +41,7 @@ without a second request.
 
 I didn't want a folder of cover images to sync and go stale, so covers
 can be generated instead. In the cover picker's **Custom** tab you get a
-live preview and real controls: 12 styles (hills, waves, contour, arch,
+live preview and a full set of controls: 12 styles (hills, waves, contour, arch,
 night sky, dots, ridge, blobs, gradient, grid, bauhaus, flow), 12
 palettes or your own three colours, a seed with a shuffle button,
 density / undulation / scale / shift sliders, ratio and corner radius,
@@ -48,14 +49,13 @@ grain, vignette and sun-or-moon toggles, and an optional title and
 subtitle with their own font, position, colour, size, spacing, backing
 plate and shadow.
 
-What gets saved is one line of frontmatter —
-`cover: "notia-cover:style=hills;palette=warm;seed=…"` — and the plugin
+What gets saved is one line of frontmatter:
+`cover: "notia-cover:style=hills;palette=warm;seed=…"`. The plugin
 re-renders it locally as SVG every time the page opens. No image file,
 no network, works offline; the same seed always makes the same cover,
-and it syncs like any other line of text. The honest boundary: only
-this plugin knows how to draw that line, so without the plugin the
-cover simply doesn't render — your note itself is untouched either way.
-
+and it syncs like any other line of text. One thing to know: only this
+plugin knows how to draw that line, so without the plugin the cover
+doesn't render. Your note itself is untouched either way.
 
 ## What it does
 
@@ -65,8 +65,7 @@ cover simply doesn't render — your note itself is untouched either way.
   and Pretty Properties keys too; writes only `cover`/`icon`. The
   picker offers the full system emoji set with categories, search
   and a shuffle button, 19 built-in gradient/pattern covers, images
-  already in your vault, and a live preview. One limitation to know
-  about: emoji search matches English names (the common set also has
+  already in your vault, and a live preview. One limitation: emoji search matches English names (the common set also has
   Chinese keywords) — I haven't localized the rest yet. Browsing by
   category and the shuffle button work the same everywhere. The
   **Custom** tab generates a cover from parameters instead of an
@@ -101,7 +100,7 @@ cover simply doesn't render — your note itself is untouched either way.
   visible instead of needing a hover.
 - **Auto-hiding interface bars** — the left function area and bottom status bar slide away and
   return when your pointer touches the edge (or keyboard focus lands
-  there). The tab bar stays put by default — your tabs are context —
+  there). The tab bar stays put by default (your tabs are context),
   but it can auto-hide too if you switch it on. On first enable the
   hiding bars peek for a moment and a notice explains the gesture, so
   nothing just vanishes. Desktop only; each bar has its own switch.
@@ -131,20 +130,10 @@ cover or icon to an `http(s)://` image URL, Obsidian loads that image
 from that host when the page renders, like any remote image in a
 note. Vault images and gradient covers never touch the network.
 
-One more opt-in exception: ✨ Auto-pick emoji is off by default.
-If you enable it and tap Auto-pick in the emoji picker, the plugin
-sends the scope you chose in settings (title and properties, plus
-outline and the first 800 characters by default, or up to 8000
-characters) to the Base URL you configured — nowhere else — with
-your API key — from Obsidian's Keychain on Obsidian 1.11.4 or
-newer; on older versions the key is stored in the plugin's data file
-and the settings page tells you so. A remote endpoint has to be
-https; plain http only works for a local server (localhost /
-127.0.0.1). Sensitive-looking properties (keys, tokens, passwords)
-are always left out, and the first tap shows the scope that will be
-sent and the destination address before anything leaves. The
-**Test connection** button in settings sends a synthetic test title
-and your key to the endpoint you configured — no note content.
+The other exception is ✨ Auto-pick emoji, off by default; what it sends
+and where is spelled out in the list above. The **Test connection**
+button in settings sends a synthetic test title and your key to the
+endpoint you configured, no note content.
 Scans only touch what is on screen. On a 5,002-note vault the plugin added about +20 ms to opening a 4,200-line note and +4 ms to note switching vs the theme alone (1.5-CPU VM); opening a Bases view added about +38 ms vs the theme alone; typing and scrolling were unchanged within noise. (Measured on an earlier build of this theme+plugin pair; the current build has not been re-benchmarked yet.) Your Markdown stays
 plain Markdown; uninstall and your notes are exactly as you left them.
 
