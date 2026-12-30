@@ -1,13 +1,13 @@
 # Lambda23 Notia
 
-*Notia，读作 NOH-tee-a，取希腊语 nótia「南风」之意：温暖在场，却从不挡路。受 Notion 启发，与 Notion Labs, Inc. 无隶属关系。*
+*Notia，读作 NOH-tee-a，取希腊语 nótia「南风」之意：温暖在场，却从不挡路。致敬 Notion 的视觉语言，与 Notion Labs, Inc. 无隶属关系。*
 
 [English](README.md) · [简体中文](README.zh.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Español](README.es.md)
 
 ![Lambda23 Notia](screenshots/final-cover.png)
 
 这是 [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme))
-主题的「手」——在任何主题下也能单独用。我做它，是想让页面有封面和图标、
+主题的配套插件——在其他主题下也能单独使用。我做它，是想让页面有封面和图标、
 属性一眼能读懂、界面在不用时自己让开。尽可能原生、优雅、基本无感，
 绝不挡路。
 
@@ -24,22 +24,14 @@
 emoji 里给出一个排好序的短名单。点一个、按应用，就完了。如果返回的候选
 更多，「换一批」可以翻页看，不用再发一次请求。
 
-这个功能默认关闭，而且接口自备：你填自己的服务地址（System One，或任何
-OpenAI 兼容的聊天接口，本地模型服务也行）、模型名和 API Key。Obsidian
-1.11.4 及以上，Key 存在 Obsidian 钥匙串里；更旧的版本没有钥匙串，Key
-会存在插件的数据文件里，设置页会明确提醒你。远程接口必须用 https，
-http 只允许连本地服务（localhost / 127.0.0.1）。OpenAI 兼容接口的地址
-请填以 `/v1` 结尾的 Base URL（我会拼上 `/chat/completions`），或直接填
-完整的 `…/chat/completions` 地址；只填域名的话我会拼
-`/v1/chat/completions`，所以路径不符合这两种形状的服务商用不了。不点
-按钮什么都不会发；第一次点会先显示将要发送的范围和目标地址，确认了才
-发，改了发送范围或地址会重新问。范围三档：标题和属性；再
-加上大纲和正文前 800 字（默认）；或正文最多 8000 字。看起来敏感的属性
-（密钥、token、密码之类）永远不发。接口怎么收费是你和服务商之间的事——
-插件不加账号、不做中间商。就算你永远不开它，选择器本身也是完整的系统
-emoji 集，有分类、搜索（英文名，常用集还带中文关键词）和随机按钮。
+- **默认关闭，接口自备**：填自己的服务地址（System One，或任何 OpenAI 兼容的聊天接口，本地模型服务也行）、模型名和 API Key。接口怎么收费是你和服务商之间的事，插件不加账号、不做中间商。
+- **Key 存哪里**：Obsidian 1.11.4 及以上存在钥匙串里；更旧的版本没有钥匙串，Key 会存在插件的数据文件里，设置页会明确提醒你。
+- **地址格式**：远程接口必须用 https，http 只允许连本地服务（localhost / 127.0.0.1）。OpenAI 兼容接口请填以 `/v1` 结尾的 Base URL（我会拼上 `/chat/completions`），或直接填完整的 `…/chat/completions` 地址；只填域名的话我会拼 `/v1/chat/completions`，路径不符合这两种形状的服务商用不了。
+- **发送前先确认**：不点按钮什么都不会发；第一次点会先显示将要发送的范围和目标地址，确认了才发，改了发送范围或地址会重新问。
+- **范围三档**：标题和属性；再加上大纲和正文前 800 字（默认）；或正文最多 8000 字。看起来敏感的属性（密钥、token、密码之类）永远不发。
+- **不开也能用**：就算你永远不开它，选择器本身也是完整的系统 emoji 集，有分类、搜索（英文名，常用集还带中文关键词）和随机按钮。
 
-### 🎨 自定义封面——生成，不下载
+### 🎨 生成你想要的封面
 
 ![自定义封面生成器：实时预览、风格与配色](screenshots/listing/listing-custom-cover.png)
 

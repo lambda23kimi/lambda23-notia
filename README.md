@@ -1,13 +1,13 @@
 # Lambda23 Notia
 
-*Notia — pronounced NOH-tee-a, after the Greek nótia, the warm south wind: present, but never in your way. Inspired by Notion; not affiliated with Notion Labs, Inc.*
+*Notia — pronounced NOH-tee-a, after the Greek nótia, the warm south wind: present, but never in your way. A tribute to Notion's visual language; not affiliated with Notion Labs, Inc.*
 
 [English](README.md) · [简体中文](README.zh.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Español](README.es.md)
 
 ![Lambda23 Notia](screenshots/final-cover.png)
 
-The hands for the [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme))
-theme — and useful on its own under any theme. I built it so a page
+The companion plugin for the [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme))
+theme — and it works on its own under other themes too. I built it so a page
 can have a cover and an icon, properties can be read at a glance, and
 the interface bars can get out of the way until you reach for it. As native,
 elegant and invisible as I could make it, and never in your way.
@@ -27,30 +27,14 @@ ranked list from a curated set of about 250 emoji. Tap one, hit Apply,
 done. If more candidates came back, **Other options** pages through them
 without a second request.
 
-This one is off by default and bring-your-own: you supply the endpoint
-(System One, or any OpenAI-compatible chat endpoint — a local model
-server works too), the model name and your API key. On Obsidian
-1.11.4 or newer the key lives in Obsidian's Keychain; on older versions it is stored in the
-plugin's data file instead, and the settings page tells you so. A
-remote endpoint has to be https — plain http only works for a local
-server (localhost / 127.0.0.1). For an OpenAI-compatible endpoint,
-give me a base URL ending in `/v1` (I append `/chat/completions`) or
-the full `…/chat/completions` address; a bare host gets
-`/v1/chat/completions` appended, so a provider whose path follows
-neither shape won't work. Nothing is sent until you tap the button,
-and the first tap shows the scope that will be sent and the
-destination address before anything leaves; change the scope or the
-URL and it asks again. You choose the
-scope: title and properties; that plus the outline and first 800
-characters (the default); or up to 8,000 characters of body. Properties
-that look sensitive (keys, tokens, passwords) are always left out.
-Whatever your provider charges per call is between you and them — the
-plugin adds no account and no middleman. And if you never turn it on,
-the picker is still the full system emoji set with categories, search
-(English names, plus Chinese keywords for the common set) and a shuffle
-button.
+- **Off by default, bring your own endpoint**: you supply the address (System One, or any OpenAI-compatible chat endpoint — a local model server works too), the model name and your API key. Whatever your provider charges per call is between you and them; the plugin adds no account and no middleman.
+- **Where the key lives**: on Obsidian 1.11.4 or newer, in Obsidian's Keychain; on older versions, in the plugin's data file instead, and the settings page tells you so.
+- **Address format**: a remote endpoint has to be https — plain http only works for a local server (localhost / 127.0.0.1). For an OpenAI-compatible endpoint, give me a base URL ending in `/v1` (I append `/chat/completions`) or the full `…/chat/completions` address; a bare host gets `/v1/chat/completions` appended, so a provider whose path follows neither shape won't work.
+- **Confirmed before anything is sent**: nothing goes out until you tap the button, and the first tap shows the scope and the destination address before anything leaves; change the scope or the URL and it asks again.
+- **Three scopes**: title and properties; that plus the outline and first 800 characters (the default); or up to 8,000 characters of body. Properties that look sensitive (keys, tokens, passwords) are always left out.
+- **Useful even if you never turn it on**: the picker is still the full system emoji set, with categories, search (English names, plus Chinese keywords for the common set) and a shuffle button.
 
-### 🎨 Custom covers — generated, not downloaded
+### 🎨 Generate the cover you want
 
 ![The Custom cover generator with live preview, styles and palettes](screenshots/listing/listing-custom-cover.png)
 
