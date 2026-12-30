@@ -28,7 +28,7 @@ npm run dev     # esbuild watch
 ```
 
 Symlink this folder into a test vault as
-`.obsidian/plugins/lambda23-notia/`, enable the plugin, and your
+`.obsidian/plugins/lambda-notia/`, enable the plugin, and your
 builds reload as you save. Please use a throwaway vault, not the one
 your notes live in.
 

@@ -4012,7 +4012,7 @@ class ValueModal extends Modal {
 				}).setting;
 				this.close();
 				setting?.open();
-				setting?.openTabById('lambda23-notia');
+				setting?.openTabById('lambda-notia');
 			});
 			return;
 		}

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.17
+
+- **Plugin ID renamed** to `lambda-notia` (community directory IDs
+  cannot contain digits). Name, settings and data are unchanged;
+  if you installed a pre-release build by hand, move its folder to
+  `.obsidian/plugins/lambda-notia/`.
+
 ## 0.4.16
 
 - **Ambient cover extension**: the cover no longer meets the
