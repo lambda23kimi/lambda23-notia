@@ -6,7 +6,7 @@
 
 ![Lambda23 Notia](screenshots/final-cover.png)
 
-The hands for the [Lambda23 Notia](https://github.com/lambda23kimi/lambda23-notia-theme)
+The hands for the [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme))
 theme — and useful on its own under any theme. I built it so a page
 can have a cover and an icon, properties can be read at a glance, and
 the interface bars can get out of the way until you reach for it. As native,
@@ -169,6 +169,6 @@ plain Markdown; uninstall and your notes are exactly as you left them.
 ## Install
 
 Settings → Community plugins → Browse → search **Lambda23 Notia** → Install and enable. Obsidian 1.9+. For the full look,
-pair it with the Lambda23 Notia theme (installed separately).
+pair it with the [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) theme (installed separately).
 
 Questions or ideas: GitHub Discussions is open. GPL-3.0.

@@ -6,7 +6,7 @@
 
 ![Lambda23 Notia](screenshots/final-cover.png)
 
-[Lambda23 Notia](https://github.com/lambda23kimi/lambda23-notia-theme) テーマの「手」です。どのテーマでも単体で使えます。
+[Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme)) テーマの「手」です。どのテーマでも単体で使えます。
 ページカバーとアイコン、意味色ピル、ブロックハンドル、スラッシュメニュー、
 ホバーで戻るクローム。できる限りネイティブで、優雅で、ほぼ無感で、邪魔をしません。
 

@@ -6,7 +6,7 @@
 
 ![Lambda23 Notia](screenshots/final-cover.png)
 
-這是 [Lambda23 Notia](https://github.com/lambda23kimi/lambda23-notia-theme) 主題的「手」，在任何主題下也能單獨用：頁面封面與
+這是 [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme)) 主題的「手」，在任何主題下也能單獨用：頁面封面與
 圖示、屬性語義色、區塊把手、斜線選單、懸浮喚出的隱藏欄。盡可能原生、
 優雅、基本無感，絕不擋路。
 

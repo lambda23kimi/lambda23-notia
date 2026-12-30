@@ -6,7 +6,7 @@
 
 ![Lambda23 Notia](screenshots/final-cover.png)
 
-Las manos del tema [Lambda23 Notia](https://github.com/lambda23kimi/lambda23-notia-theme), útil también con cualquier
+Las manos del tema [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme)), útil también con cualquier
 tema: portadas e iconos, pastillas semánticas, asas de bloque, menú
 slash y un marco que se aparta hasta que lo buscas. Lo más nativo,
 elegante e invisible posible, y nunca en tu camino.

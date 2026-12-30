@@ -6,7 +6,7 @@
 
 ![Lambda23 Notia](screenshots/final-cover.png)
 
-这是 [Lambda23 Notia](https://github.com/lambda23kimi/lambda23-notia-theme)
+这是 [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme))
 主题的「手」——在任何主题下也能单独用。我做它，是想让页面有封面和图标、
 属性一眼能读懂、界面在不用时自己让开。尽可能原生、优雅、基本无感，
 绝不挡路。
@@ -91,7 +91,7 @@ Markdown 永远是纯 Markdown；卸载后笔记原样。
 ## 安装
 
 设置 → 社区插件 → 浏览 → 搜索 **Lambda23 Notia** → 安装并启用。
-需要 Obsidian 1.9+。想要完整长相，配 Lambda23 Notia 主题（分别安装）。
+需要 Obsidian 1.9+。想要完整长相，配 [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) 主题（分别安装）。
 
 问题与想法欢迎到 GitHub Discussions。GPL-3.0。
 斜杠菜单支持拼音别名（`/biaoti`、`/daiban`）；块菜单可上移/下移；关掉任一开关会清掉它注入的一切。
