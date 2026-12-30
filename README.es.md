@@ -59,9 +59,6 @@ se toca en ningún caso.
 
 ## Funciones
 
-- La cinta y la barra de estado se ocultan y vuelven al tocar el
-  borde o al recibir foco; las pestañas quedan visibles por defecto
-  y pueden ocultarse desde los ajustes (escritorio).
 - `cover:` / `icon:` sobre el título, con Add icon / Add cover al
   pasar el cursor. Lee claves de Banners y Pretty Properties. Una
   limitación que prefiero decirte claro: la búsqueda de emojis va por
@@ -72,13 +69,15 @@ se toca en ningún caso.
   sin archivo de imagen: mira la sección destacada de arriba.
 - Pastillas con color semántico para status/priority; el resto de
   listas usa la misma paleta con hash estable.
-- Asas de bloque: copiar, duplicar, convertir, eliminar. Todo con
+- Asas de bloque: copiar, duplicar, mover arriba/abajo, convertir, eliminar. Todo con
   deshacer normal. En móvil sigue al cursor.
-- Menú slash con alias en chino y japonés, sin interferir con el IME.
-- `+` en la barra lateral, iconos en el árbol y pista en páginas
-  vacías.
+- Menú slash con alias en chino, japonés y pinyin (`/biaoti`, `/daiban`), sin interferir con el IME.
+- `+` en la barra lateral e iconos en el árbol.
+- La cinta y la barra de estado se ocultan y vuelven al tocar el
+  borde o al recibir foco; las pestañas quedan visibles por defecto
+  y pueden ocultarse desde los ajustes (escritorio).
 
-Todas las funciones activadas por defecto, cero configuración (salvo ocultar las pestañas). Sin
+Todas las funciones activadas por defecto, cero configuración (salvo ocultar las pestañas); apagar un interruptor elimina todo lo que añadió. Sin
 telemetría, sin índice del almacén. Tu Markdown sigue plano.
 
 
@@ -89,5 +88,6 @@ Privacidad: sin telemetría ni cuentas. Por defecto no hay peticiones de red; la
 ## Instalación
 
 Ajustes → Plugins de la comunidad → busca **Lambda23 Notia**.
-Requiere Obsidian 1.9+. Preguntas en GitHub Discussions. GPL-3.0.
-El menú slash acepta alias en pinyin (`/biaoti`, `/daiban`); los bloques se pueden mover arriba/abajo; apagar un interruptor elimina todo lo que añadió.
+Requiere Obsidian 1.9+.
+
+Preguntas e ideas, bienvenidas en [GitHub Discussions](https://github.com/lambda23kimi/lambda23-notia/discussions).

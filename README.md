@@ -59,12 +59,6 @@ cover simply doesn't render — your note itself is untouched either way.
 
 ## What it does
 
-- **Auto-hiding interface bars** — the left function area and bottom status bar slide away and
-  return when your pointer touches the edge (or keyboard focus lands
-  there). The tab bar stays put by default — your tabs are context —
-  but it can auto-hide too if you switch it on. On first enable the
-  hiding bars peek for a moment and a notice explains the gesture, so
-  nothing just vanishes. Desktop only; each bar has its own switch.
 - **Page cover and icon** — `cover:` / `icon:` frontmatter rendered
   above the title, with hover **Add icon / Add cover** when a page has
   none and **Change** on hover when it has. Reads Banners (`banner:`)
@@ -105,8 +99,12 @@ cover simply doesn't render — your note itself is untouched either way.
   page beside them (in the folder, for folders); page icons show in
   the tree with aligned labels. On mobile the `+` stays faintly
   visible instead of needing a hover.
-- **Empty-page hint** — a quiet "Type / for commands" on empty pages
-  (follows the slash-menu switch).
+- **Auto-hiding interface bars** — the left function area and bottom status bar slide away and
+  return when your pointer touches the edge (or keyboard focus lands
+  there). The tab bar stays put by default — your tabs are context —
+  but it can auto-hide too if you switch it on. On first enable the
+  hiding bars peek for a moment and a notice explains the gesture, so
+  nothing just vanishes. Desktop only; each bar has its own switch.
 
 ```yaml
 ---
@@ -155,4 +153,4 @@ plain Markdown; uninstall and your notes are exactly as you left them.
 Settings → Community plugins → Browse → search **Lambda23 Notia** → Install and enable. Obsidian 1.9+. For the full look,
 pair it with the [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) theme (installed separately).
 
-Questions or ideas: GitHub Discussions is open. GPL-3.0.
+Questions or ideas are welcome in [GitHub Discussions](https://github.com/lambda23kimi/lambda23-notia/discussions).
