@@ -57,7 +57,6 @@
   本地化；按分类翻、点随机按钮都不受影响。封面可悬浮点「调整位置」拖拽
   （保存/取消，防误拖），位置存 frontmatter `coverPosition`。页面 icon
   贯穿文件树、书签、标签栏、Bases 列表、搜索与反链。
-- **日期着色**：按相对远近着色，逾期红、今天橙。
 - **属性语义色 pill**：status、priority 按 Notion 语义上色（Done 绿、
   In progress 蓝……），其他列表值哈希到同一色板、稳定不变。属性区、
   Bases 表格/看板/画廊/分组标题一致。tags、aliases、列表、链接各有形态。

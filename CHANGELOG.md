@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.4.18
+
+- **Floating ribbon and traffic lights fixed**: the first
+  floating-ribbon icon is clickable again (the window drag strip
+  was swallowing its clicks), the icon stack is centred and the
+  card hugs its icons instead of stretching the full window
+  height. The first sidebar tab no longer hides under the macOS
+  traffic lights in windowed mode; in fullscreen, where the
+  lights are gone, the tab strip moves back to the left edge.
+- **Tabs scroll instead of squashing**: overflowing tabs keep a
+  readable width and scroll horizontally (wheel included), and
+  the active tab scrolls itself into view.
+- **Breadcrumbs and Bases**: the Breadcrumbs view-controls row
+  folds behind a ⋯ caret, multi-up trails stack one per line,
+  and generated covers now render in Bases gallery cards.
+  Search, backlink and outgoing-link rows get page icons in the
+  same slot as the file tree, without inventing glyphs on
+  section headings.
+- **Block gutter**: the per-block `+` button is gone; the ⋮⋮
+  handle stays.
+- **Relative date colours removed**: colouring a date by its
+  distance from today guessed too much — whether a date is a
+  deadline, and whether the task is done, depends on your own
+  property names. The setting and its strings are gone.
+- Settings: page font moved into the Page group; wording fixes
+  in Chinese and the auto-emoji copy.
+
 ## 0.4.17
 
 - **Plugin ID renamed** to `lambda-notia` (community directory IDs

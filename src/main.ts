@@ -17,11 +17,10 @@ import type { SupportedLanguage, TranslationKey } from './i18n';
 import {
 	blockRange, convertBlockLines, COVER_GRADIENTS, COVER_KEYS, ICON_KEYS,
 	isInFencedBlock, isSelectKey, isSystemKey, moveBlockLines, parseCoverValue,
-	parseIconValue, pickField, pillColorForValue, isSemanticValue,
-	PILL_COLORS, slashTrigger, tagColorForName, resolveListColumns,
-	consensusListColumns,
+	parseIconValue, pickField, pillColorForValue,
+	PILL_COLORS, slashTrigger, tagColorForName,
 	isEmptyPropertyValue, COVER_POSITION_KEYS, parseCoverPosition,
-	coverPositionAfterDrag, parseDateValue, relativeDateBucket, isDueKey,
+	coverPositionAfterDrag,
 	fileTypeIconName, parseHexColor, rgbCss, mixRgb, gradientMainColor,
 	dominantColor,
 } from './logic';
@@ -52,7 +51,6 @@ interface NotiaSettings {
 	autoHideStatusBar: boolean;
 	pageFont: PageFont;
 	propertyPills: boolean;
-	relativeDates: boolean;
 	pageCover: boolean;
 	pageIcon: boolean;
 	blockHandles: boolean;
@@ -83,7 +81,6 @@ const DEFAULT_SETTINGS: NotiaSettings = {
 	autoHideStatusBar: true,
 	pageFont: 'default',
 	propertyPills: true,
-	relativeDates: true,
 	pageCover: true,
 	pageIcon: true,
 	blockHandles: true,
@@ -105,7 +102,7 @@ const DEFAULT_SETTINGS: NotiaSettings = {
 type ChromeBar = 'ribbon' | 'tabbar' | 'status-bar';
 
 /** Partial scans: a Bases list scroll must not rescan the sidebar. */
-type ScanKind = 'all' | 'pills' | 'list' | 'sidebar' | 'tags'
+type ScanKind = 'all' | 'pills' | 'list' | 'sidebar' | 'tags' | 'bc'
 	| 'headers';
 
 /** Minimal shape of the undocumented metadata type manager. */
@@ -121,7 +118,6 @@ export default class NotiaPlugin extends Plugin {
 	private scanTimer: number | null = null;
 	private scanKinds = new Set<ScanKind>();
 	private scanFollowUp: number | null = null;
-	private nudgedListContainers = new WeakSet<Element>();
 	private hideTimers: Partial<Record<ChromeBar, number>> = {};
 	private pinnedByFocus = new Set<ChromeBar>();
 	private gutterEl: HTMLElement | null = null;
@@ -160,15 +156,46 @@ export default class NotiaPlugin extends Plugin {
 			this.refreshPageHeaders();
 			// Tab/bookmark/file-tree page icons follow the layout.
 			this.queueScan('sidebar');
+			this.queueScan('bc');
 		};
 		this.registerEvent(this.app.workspace.on('layout-change', refresh));
 		this.registerEvent(this.app.workspace.on('active-leaf-change', refresh));
+		// The tab strip scrolls when tabs overflow; when the active tab
+		// was created off-screen (or a new tab lands at the far end),
+		// the app does not bring it into view by itself.
+		const revealTab = () => window.setTimeout(() => this.revealActiveTab(), 0);
+		this.registerEvent(this.app.workspace.on('layout-change', revealTab));
+		this.registerEvent(this.app.workspace.on('active-leaf-change', revealTab));
 		this.registerEvent(this.app.workspace.on('file-open', () => {
 			refresh();
 			this.queueScan('pills');
+			this.closeBreadcrumbTools();
 		}));
 		this.registerEvent(this.app.workspace.on('resize', refresh));
 		this.registerDomEvent(window, 'resize', refresh);
+		// Tab strip: a plain mouse wheel scrolls the overflowing row
+		// left/right (horizontal trackpad gestures keep their native path).
+		this.registerDomEvent(document, 'wheel', (evt: WheelEvent) => {
+			if (evt.defaultPrevented || evt.ctrlKey) return;
+			const target = evt.target as Element | null;
+			const strip = target?.closest?.(
+				'.mod-root .workspace-tab-header-container-inner',
+			) as HTMLElement | null;
+			if (!strip || strip.scrollWidth <= strip.clientWidth + 1) return;
+			if (Math.abs(evt.deltaY) <= Math.abs(evt.deltaX)) return;
+			evt.preventDefault();
+			strip.scrollLeft += evt.deltaY;
+		}, { passive: false });
+		// Breadcrumbs controls are folded behind a ⋯ beside the trail;
+		// a click outside the block (or Esc) folds them away again.
+		this.registerDomEvent(document, 'pointerdown', (evt) => {
+			const target = evt.target as Element | null;
+			if (target?.closest?.('.BC-page-views.notia-bc-open, .notia-bc-tools-toggle')) return;
+			this.closeBreadcrumbTools();
+		});
+		this.registerDomEvent(document, 'keydown', (evt) => {
+			if (evt.key === 'Escape') this.closeBreadcrumbTools();
+		});
 		this.registerEvent(this.app.metadataCache.on('changed', () => {
 			refresh();
 			this.queueScan('pills');
@@ -188,6 +215,7 @@ export default class NotiaPlugin extends Plugin {
 			// sweep again so their page icons land too.
 			window.setTimeout(() => this.scanDocument(), 600);
 			window.setTimeout(() => this.scanDocument(), 1800);
+			window.setTimeout(() => this.revealActiveTab(), 700);
 			this.firstRunGuidance();
 		});
 	}
@@ -353,14 +381,21 @@ export default class NotiaPlugin extends Plugin {
 	async applySettings(): Promise<void> {
 		await this.saveSettings();
 		this.applyBodyClasses();
-		if (!this.settings.propertyPills || !this.settings.relativeDates) {
-			this.clearDateColours();
-		}
 		if (!this.settings.propertyPills) this.clearPills();
 		if (!this.settings.pageIcon) {
 			this.clearTabIcons();
 			document.querySelectorAll('.notia-nav-icon, .notia-tree-icon')
 				.forEach((el) => el.remove());
+			document.querySelectorAll('.notia-tree-row')
+				.forEach((el) => el.removeClass('notia-tree-row'));
+		}
+		if (!this.settings.pageCover) {
+			document.querySelectorAll<HTMLElement>('.notia-bases-cover')
+				.forEach((cover) => {
+					cover.removeClass('notia-bases-cover');
+					cover.setCssProps({ '--notia-cover-image': '' });
+					delete cover.dataset.notiaCover;
+				});
 		}
 		if (!this.settings.sidebarNewPage) {
 			document.querySelectorAll('.notia-new-page-btn')
@@ -408,24 +443,23 @@ export default class NotiaPlugin extends Plugin {
 		});
 	}
 
-	private clearDateColours(): void {
-		document.querySelectorAll('[class*="notia-date--"]').forEach((el) => {
-			for (const cls of Array.from(el.classList)) {
-				if (cls.startsWith('notia-date--')) el.removeClass(cls);
-			}
-		});
-	}
-
 
 	/** Remove every node/class this plugin injected (unload). */
 	private cleanupInjected(): void {
 		this.clearTabIcons();
 		this.clearPills();
-		this.clearDateColours();
 		document.querySelectorAll(
 			'.notia-page-header, .notia-new-page-btn, '
 			+ '.notia-nav-icon, .notia-tree-icon, .notia-block-gutter',
 		).forEach((el) => el.remove());
+		document.querySelectorAll('.notia-tree-row')
+			.forEach((el) => el.removeClass('notia-tree-row'));
+		document.querySelectorAll<HTMLElement>('.notia-bases-cover')
+			.forEach((cover) => {
+				cover.removeClass('notia-bases-cover');
+				cover.setCssProps({ '--notia-cover-image': '' });
+				delete cover.dataset.notiaCover;
+			});
 		document.querySelectorAll('.notia-hidden-prop')
 			.forEach((el) => el.removeClass('notia-hidden-prop'));
 	}
@@ -781,6 +815,11 @@ export default class NotiaPlugin extends Plugin {
 						this.queueScan('list');
 						continue;
 					}
+					if (target.closest('.BC-page-views')) {
+						// Breadcrumbs' Svelte re-renders wipe our fold caret.
+						this.queueScan('bc');
+						continue;
+					}
 					if (target.closest(
 						'.metadata-property, .bases-td, '
 						+ '.bases-cards-property, .bases-kanban-card-property',
@@ -837,6 +876,7 @@ export default class NotiaPlugin extends Plugin {
 			'.metadata-property, .bases-td, .bases-cards-property, '
 			+ '.bases-kanban-card-property, .bases-group-heading',
 		)) return 'pills';
+		if (matches('.BC-page-views')) return 'bc';
 		return null;
 	}
 
@@ -865,12 +905,13 @@ export default class NotiaPlugin extends Plugin {
 
 	scanDocument(kinds: Set<ScanKind> = new Set(['all'])): void {
 		const all = kinds.has('all');
+		if (all || kinds.has('bc')) this.scanBreadcrumbTools();
 		if (kinds.has('tags') && this.settings.propertyPills) {
 			this.scanTextTags();
 		}
 		// Hidden raw cover/icon rows follow their own switches,
-		// even with pills and relative dates both off (otherwise
-		// the raw fields reappeared in the properties panel).
+		// even with pills off (otherwise the raw fields reappeared
+		// in the properties panel).
 		if (all || kinds.has('pills') || kinds.has('list')) {
 			const hide = (keys: readonly string[], on: boolean) => {
 				const lower = keys.map((key) => key.toLowerCase());
@@ -887,14 +928,9 @@ export default class NotiaPlugin extends Plugin {
 				this.settings.pageCover);
 			hide(ICON_KEYS, this.settings.pageIcon);
 		}
-		if ((all || kinds.has('pills') || kinds.has('list'))
-			&& (this.settings.propertyPills || this.settings.relativeDates)) {
-			if (kinds.has('list') && !all && !kinds.has('pills')) {
-				this.scanBasesList();
-			} else {
-				this.scanPills();
-			}
-			this.nudgeBasesListHeight();
+		if (all || kinds.has('pills')) this.scanBasesCovers();
+		if ((all || kinds.has('pills')) && this.settings.propertyPills) {
+			this.scanPills();
 		}
 		if (all || kinds.has('sidebar')) {
 			if (this.settings.sidebarNewPage) this.scanSidebarButtons();
@@ -904,46 +940,52 @@ export default class NotiaPlugin extends Plugin {
 	}
 
 	/**
-	 * The Bases list virtualiser measures row content: with the
-	 * theme's 44px rows it lays out at 44px. If the theme was enabled
-	 * after the list already measured 22px, ask once per container
-	 * for a re-measure (defensive internal API, failure is silent).
+	 * Breadcrumbs (third-party) draws a full view-controls row above the
+	 * trail; it is rarely needed, so fold it behind a quiet ⋯ button at
+	 * the block's top-right. One click opens it in place, click outside
+	 * or Esc folds it back. Only DOM we add is the button itself.
 	 */
-	private nudgeBasesListHeight(): void {
-		document.querySelectorAll('.bases-list-container').forEach((container) => {
-			if (this.nudgedListContainers.has(container)) return;
-			const items = container.querySelectorAll('.bases-list-item');
-			if (items.length < 2) return;
-			const first = items[0]?.getBoundingClientRect();
-			const second = items[1]?.getBoundingClientRect();
-			if (!first || !second) return;
-			const step = second.top - first.top;
-			if (step >= 40 || first.height < 40) {
-				this.nudgedListContainers.add(container);
+	private scanBreadcrumbTools(): void {
+		document.querySelectorAll('.BC-page-views').forEach((bc) => {
+			const row = bc.querySelector('select.dropdown')?.parentElement;
+			if (!row || !row.classList.contains('bc:justify-between')) return;
+			// Svelte re-renders wipe the class and the button; re-assert both.
+			row.addClass('notia-bc-controls');
+			const existing = bc.querySelector('.notia-bc-tools-toggle');
+			if (existing) {
+				if (!existing.classList.contains('notia-bc-dots')) {
+					setIcon(existing as HTMLElement, 'ellipsis');
+					existing.classList.add('notia-bc-dots');
+				}
 				return;
 			}
-			this.nudgedListContainers.add(container);
-			interface BasesListViewLike {
-				type?: string;
-				getAverageRowHeight?: () => number;
-				invalidateCache?: () => void;
-				queueRender?: () => void;
-			}
-			this.app.workspace.iterateAllLeaves((leaf) => {
-				const view = leaf.view as unknown as {
-					contentEl?: HTMLElement;
-					controller?: { view?: BasesListViewLike };
-				};
-				if (!view.contentEl?.contains(container)) return;
-				const listView = view.controller?.view;
-				try {
-					if (listView?.type === 'list'
-						&& (listView.getAverageRowHeight?.() ?? 99) < 40) {
-						listView.invalidateCache?.();
-						listView.queueRender?.();
-					}
-				} catch { /* internal API drift: rows stay 22px */ }
+			const open = bc.classList.contains('notia-bc-open');
+			const trail = bc.querySelector('.BC-trail-view');
+			const btn = (trail ?? bc).createEl('button', {
+				cls: 'notia-bc-tools-toggle notia-bc-dots',
+				attr: {
+					type: 'button',
+					'aria-label': this.t('bcTools'),
+					'aria-expanded': open ? 'true' : 'false',
+				},
 			});
+			setIcon(btn, 'ellipsis');
+			btn.addEventListener('click', (evt) => {
+				evt.preventDefault();
+				evt.stopPropagation();
+				const willOpen = !bc.classList.contains('notia-bc-open');
+				this.closeBreadcrumbTools();
+				if (willOpen) bc.classList.add('notia-bc-open');
+				btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+			});
+		});
+	}
+
+	private closeBreadcrumbTools(): void {
+		document.querySelectorAll('.BC-page-views.notia-bc-open').forEach((bc) => {
+			bc.classList.remove('notia-bc-open');
+			bc.querySelector('.notia-bc-tools-toggle')
+				?.setAttribute('aria-expanded', 'false');
 		});
 	}
 
@@ -977,21 +1019,83 @@ export default class NotiaPlugin extends Plugin {
 		this.colourPillAs(el, tagColorForName(name));
 	}
 
-	/** Colour a date value by relative distance (overdue/today/…). */
-	private colourDate(el: Element, text: string, isDue: boolean): void {
-		const buckets = ['overdue', 'today', 'tomorrow', 'soon', 'future', 'past'];
-		const date = this.settings.relativeDates ? parseDateValue(text) : null;
-		const bucket = date ? relativeDateBucket(date, new Date(), isDue) : null;
-		for (const name of buckets) {
-			el.toggleClass(`notia-date--${name}`, name === bucket);
-		}
-	}
-
 	/** Remove pill colouring (recycled virtual rows, cleared values). */
 	private uncolourPill(el: Element): void {
 		el.removeClass('notia-pill');
 		el.removeClass('notia-hashtag');
 		for (const name of PILL_COLORS) el.removeClass(`notia-pill--${name}`);
+	}
+
+	/**
+	 * Bases gallery cards reserve a cover box from the view's `image`
+	 * property, but the app only knows how to paint real image files.
+	 * Notia's generated covers are frontmatter parameter strings, so
+	 * paint them here from the note's cover field.
+	 */
+	/** Keep the active tab inside the scrollable tab strip. */
+	private revealActiveTab(): void {
+		const inner = document.querySelector<HTMLElement>(
+			'.mod-root .workspace-tab-header-container-inner',
+		);
+		if (!inner) return;
+		// Overflowing strip: let wheel events in (Electron drops them over
+		// a window-drag region) — only then, so dragging the bar to move
+		// the window still works when every tab fits.
+		inner.toggleClass('notia-tab-scroll', inner.scrollWidth > inner.clientWidth + 1);
+		const active = inner.querySelector<HTMLElement>(
+			':scope > .workspace-tab-header.is-active',
+		);
+		if (!active) return;
+		const ir = inner.getBoundingClientRect();
+		const ar = active.getBoundingClientRect();
+		if (!ir.width) return;
+		const pad = 8;
+		if (ar.left < ir.left + pad) {
+			inner.scrollLeft += ar.left - ir.left - pad;
+		} else if (ar.right > ir.right - pad) {
+			inner.scrollLeft += ar.right - ir.right + pad;
+		}
+	}
+
+	private scanBasesCovers(): void {
+		if (!this.settings.pageCover) return;
+		document.querySelectorAll<HTMLElement>('.bases-cards-item .bases-cards-cover')
+			.forEach((cover) => {
+				const card = cover.closest('.bases-cards-item');
+				const title = card?.querySelector(
+					'.bases-cards-property.mod-title .bases-cards-line',
+				)?.textContent?.trim() ?? '';
+				const file = title
+					? this.app.metadataCache.getFirstLinkpathDest(title, '') : null;
+				const fm = file
+					? this.app.metadataCache.getFileCache(file)?.frontmatter : null;
+				let raw: unknown = null;
+				if (fm) {
+					for (const key of COVER_KEYS) {
+						const v: unknown = fm[key] ?? fm[key.toLowerCase()];
+						if (v !== undefined && v !== null && v !== '') {
+							raw = v;
+							break;
+						}
+					}
+				}
+				const stamp = typeof raw === 'string' ? raw : '';
+				if (cover.dataset.notiaCover === stamp) return;
+				cover.dataset.notiaCover = stamp;
+				const cv = parseCoverValue(raw);
+				if (cv.kind === 'generated') {
+					cover.classList.add('notia-bases-cover');
+					cover.setCssProps({
+						'--notia-cover-image': `url("${coverSvgDataUri(cv.params)}")`,
+					});
+				} else if (cv.kind === 'gradient') {
+					cover.classList.add('notia-bases-cover');
+					cover.setCssProps({ '--notia-cover-image': cv.css });
+				} else {
+					cover.classList.remove('notia-bases-cover');
+					cover.setCssProps({ '--notia-cover-image': '' });
+				}
+			});
 	}
 
 	private scanPills(): void {
@@ -1009,20 +1113,6 @@ export default class NotiaPlugin extends Plugin {
 					else this.uncolourPill(pill);
 				});
 				return;
-			}
-			// Date-typed, or a date-shaped value under a date-like
-			// key (types are often unassigned in real vaults).
-			if (type === 'date' || type === 'datetime'
-				|| /^(due|deadline|created|modified|expires|.*[Dd]ate|.*截止.*|.*到期.*|.*日期.*)$/.test(key) && !/^(update|candidate|validate)$/i.test(key)) {
-				const valueEl = row.querySelector('.metadata-property-value');
-				const input = row.querySelector<HTMLInputElement>(
-					'input[type="date"], input[type="datetime-local"]',
-				);
-				if (valueEl) {
-					this.colourDate(valueEl,
-						input?.value || valueEl.textContent?.trim() || '',
-						isDueKey(key));
-				}
 			}
 			if (isSystemKey(key)) return;
 			row.addClass(`notia-prop-type-${type}`);
@@ -1081,15 +1171,6 @@ export default class NotiaPlugin extends Plugin {
 			}
 			const type = cell.querySelector('[data-property-type]')
 				?.getAttribute('data-property-type') ?? this.propertyType(key);
-			if (type === 'date' || type === 'datetime'
-				|| /^(due|deadline|created|modified|expires|.*[Dd]ate|.*截止.*|.*到期.*|.*日期.*)$/.test(key) && !/^(update|candidate|validate)$/i.test(key)) {
-				const input = cell.querySelector<HTMLInputElement>(
-					'input[type="date"], input[type="datetime-local"]',
-				);
-				this.colourDate(cell,
-					input?.value || cell.textContent?.trim() || '',
-					isDueKey(key));
-			}
 			if (isSystemKey(key)) return;
 			if (type === 'multitext' || isSelectKey(key)) {
 				cell.querySelectorAll('.multi-select-pill').forEach((pill) => {
@@ -1116,7 +1197,6 @@ export default class NotiaPlugin extends Plugin {
 			else this.uncolourPill(el);
 		});
 		this.scanTextTags();
-		this.scanBasesList();
 	}
 
 	/**
@@ -1141,126 +1221,6 @@ export default class NotiaPlugin extends Plugin {
 				}
 			}
 		});
-	}
-
-	/**
-	 * Bases list rows lay out as aligned columns at a 40px desktop
-	 * row height (48px on mobile): page-icon chip, title flexing,
-	 * status pill in a fixed 104px column, date right-aligned in
-	 * 88px, tags yielding. List values carry no property name, so
-	 * columns classify by shape — resolved across all rendered rows
-	 * at once, so an empty status or tag list keeps its track
-	 * instead of knocking the row's later columns out of alignment —
-	 * and only known status/priority words become pills. Rows are
-	 * recycled by the virtual list, so chip text, column classes and
-	 * pill colours are re-derived on every scan — a recycled row
-	 * never keeps the previous row's pill.
-	 */
-	private scanBasesList(): void {
-		// Group headings ride along: a list-only scan never reaches
-		// scanPills (scanKindFor classifies the group container as
-		// 'list' first), so without this the group pill stayed grey
-		// while the same value coloured inside its rows.
-		if (this.settings.propertyPills) {
-			document.querySelectorAll(
-				'.bases-list-group .bases-group-value',
-			).forEach((el) => {
-				const value = el.textContent?.trim() ?? '';
-				if (value) this.colourPill(el, value);
-				else this.uncolourPill(el);
-			});
-		}
-		const containers = document.querySelectorAll('.bases-list-container');
-		const groups: Element[][] = containers.length
-			? Array.from(containers).map((container) =>
-				Array.from(container.querySelectorAll('.bases-list-item')))
-			: [Array.from(document.querySelectorAll('.bases-list-item'))];
-		for (const items of groups) {
-			const rows = items.flatMap((item) => {
-				const props = item.querySelector('.bases-list-item-properties');
-				return props ? [{ item, props }] : [];
-			});
-			const shapes = rows.map(({ props }) => Array.from(
-				props.querySelectorAll(':scope > .bases-list-property'),
-			).filter((prop) => !prop.hasClass('notia-list-placeholder'))
-			.map((prop) => {
-				const text = prop.querySelector('.bases-rendered-value')
-					?.textContent?.trim() ?? '';
-				return {
-					isTitle: !!prop.querySelector('.internal-link'),
-					hasDate: !!prop.querySelector(
-						'.date-value, [data-property-type="date"], '
-						+ '[data-property-type="datetime"]',
-					),
-					hasTag: !!prop.querySelector('.tag'),
-					isSemantic: isSemanticValue(text),
-				};
-			}));
-			const columns = resolveListColumns(shapes);
-			const consensus = consensusListColumns(columns);
-			rows.forEach(({ props }, rowIndex) => {
-				// The app omits empty properties from the row, so a
-				// row with empty status/date/tags renders short and
-				// its title track swallows the missing columns. Pad
-				// the missing indexes with inert placeholders wearing
-				// the consensus column classes.
-				const present = Array.from(props.querySelectorAll(
-					':scope > .bases-list-property',
-				)).filter((el) => !el.hasClass('notia-list-placeholder')).length;
-				const wanted = consensus.slice(present)
-					.map((column) => `notia-list-col-${column}`);
-				const existing = Array.from(props.querySelectorAll(
-					':scope > .notia-list-placeholder',
-				));
-				const settled = existing.length === wanted.length
-					&& existing.every((el, i) => el.hasClass(wanted[i] ?? ''));
-				if (!settled) {
-					existing.forEach((el) => el.remove());
-					for (const cls of wanted) {
-						props.appendChild(createSpan({
-							cls: 'bases-list-property '
-								+ `notia-list-placeholder ${cls}`,
-							attr: { 'aria-hidden': 'true' },
-						}));
-					}
-				}
-				// Simple list: no leading chip/icon (2026-12-29).
-				props.querySelector(':scope > .notia-list-chip')?.remove();
-				Array.from(props.querySelectorAll(
-					':scope > .bases-list-property',
-				)).filter((prop) => !prop.hasClass('notia-list-placeholder'))
-				.forEach((prop, propIndex) => {
-						const text = prop.querySelector('.bases-rendered-value')
-							?.textContent?.trim() ?? '';
-						const column = columns[rowIndex]?.[propIndex] ?? 'meta';
-						for (const name of ['title', 'status', 'date', 'tags', 'meta']) {
-							prop.toggleClass(
-								`notia-list-col-${name}`, name === column,
-							);
-						}
-						if (column === 'date') {
-							this.colourDate(prop, text, false);
-						} else {
-							this.colourDate(prop, '', false);
-						}
-						prop.querySelectorAll(
-							'.bases-rendered-value[data-property-type="text"]',
-						).forEach((el) => {
-							const value = el.textContent?.trim() ?? '';
-							if (value && isSemanticValue(value)) {
-								this.colourPill(el, value);
-							} else if (el.hasClass('notia-pill')) {
-								this.uncolourPill(el);
-							}
-						});
-						prop.querySelectorAll('.tag').forEach((tag) => {
-							const value = tag.textContent?.trim() ?? '';
-							if (value) this.colourTag(tag, value);
-							else this.uncolourPill(tag);
-						});
-					});
-			});
-		}
 	}
 
 	private scanSidebarButtons(): void {
@@ -1521,21 +1481,32 @@ export default class NotiaPlugin extends Plugin {
 			const label = inner?.textContent?.trim() ?? '';
 			const matches = byBasename.get(label) ?? [];
 			const file = matches.length === 1 ? matches[0] : undefined;
-			const key = file instanceof TFile ? this.iconKeyFor(file) : '';
-			let span = row.querySelector<HTMLElement>('.notia-tree-icon');
-			if (span?.dataset.icon === key && key) return;
-			if (!span) {
-				span = createSpan({ cls: 'notia-tree-icon' });
-				if (inner) row.insertBefore(span, inner);
+			const span = row.querySelector<HTMLElement>('.notia-tree-icon');
+			// Section headings / ambiguous rows own no file: keep them
+			// native (no invented page glyph, label stays on the 40px
+			// column).
+			// Rows whose native collapse chevron already fills the icon
+			// slot (expandable search/link rows) keep that chevron and
+			// the same 40px label column instead of squeezing a second
+			// icon in front of the text.
+			const nativeSlot = row.querySelector<HTMLElement>(
+				':scope > .tree-item-icon');
+			const slotTaken = !!nativeSlot
+				&& nativeSlot.getBoundingClientRect().width > 0;
+			if (!(file instanceof TFile) || slotTaken) {
+				span?.remove();
+				row.removeClass('notia-tree-row');
+				return;
 			}
-			// Every row reserves the slot (default glyph when the
-			// page has no icon) so titles stay aligned.
-			if (file instanceof TFile) this.fillIconSlot(span, file);
-			else {
-				span.dataset.icon = '';
-				span.empty();
-				span.addClass('is-default');
-				setIcon(span, 'file-text');
+			const key = this.iconKeyFor(file);
+			if (span?.dataset.icon === key && row.hasClass('notia-tree-row')) return;
+			row.addClass('notia-tree-row');
+			if (!span) {
+				const created = createSpan({ cls: 'notia-tree-icon' });
+				if (inner) row.insertBefore(created, inner);
+				this.fillIconSlot(created, file);
+			} else {
+				this.fillIconSlot(span, file);
 			}
 		});
 	}
@@ -2679,14 +2650,6 @@ export default class NotiaPlugin extends Plugin {
 	private ensureGutter(): HTMLElement {
 		if (this.gutterEl) return this.gutterEl;
 		const gutter = document.body.createDiv({ cls: 'notia-block-gutter' });
-		const add = gutter.createEl('button', {
-			cls: 'notia-block-btn is-add',
-			attr: { 'aria-label': this.t('addBlockBelow'), type: 'button' },
-		});
-		add.setAttribute('data-tooltip', this.t('addBlockBelow'));
-		setIcon(add, 'plus');
-		add.addEventListener('mousedown', (evt) => evt.preventDefault());
-		add.addEventListener('click', () => this.addBlockBelow());
 		const grip = gutter.createEl('button', {
 			cls: 'notia-block-btn is-grip',
 			attr: { 'aria-label': this.t('blockActions'), type: 'button' },
@@ -2769,14 +2732,9 @@ export default class NotiaPlugin extends Plugin {
 		const gap = foldable ? 28 : 6;
 		const paneEl = view.dom.closest('.workspace-leaf');
 		const paneLeft = paneEl ? this.cachedRect(paneEl).left : 0;
-		let left = anchor.left - btn * 2 - gap;
-		let compact = false;
-		if (left < paneLeft + 2) {
-			left = anchor.left - btn - gap;
-			compact = true;
-		}
+		// One handle only (grip) — the + add-block button is gone.
+		const left = anchor.left - btn - gap;
 		if (left < paneLeft + 2) return this.hideGutter();
-		gutter.toggleClass('is-compact', compact);
 		// Vertically centre on the first line (headings included).
 		const top = coords.top + (coords.bottom - coords.top) / 2 - 12;
 		gutter.setAttribute('style',
@@ -4355,6 +4313,11 @@ class NotiaSettingTab extends PluginSettingTab {
 					toggle('autoHideRibbon', 'autoHideRibbonDesc', 'autoHideRibbon', true),
 					toggle('autoHideTabbar', 'autoHideTabbarDesc', 'autoHideTabbar', false),
 					toggle('autoHideStatusBar', 'autoHideStatusBarDesc', 'autoHideStatusBar', true),
+				],
+			},
+			{
+				type: 'group', heading: t('settingPage'),
+				items: [
 					{
 						name: t('pageFont'),
 						desc: t('pageFontDesc'),
@@ -4370,13 +4333,7 @@ class NotiaSettingTab extends PluginSettingTab {
 							},
 						},
 					},
-				],
-			},
-			{
-				type: 'group', heading: t('settingPage'),
-				items: [
 					toggle('propertyPills', 'propertyPillsDesc', 'propertyPills', true),
-					toggle('relativeDates', 'relativeDatesDesc', 'relativeDates', true),
 					toggle('pageCover', 'pageCoverDesc', 'pageCover', true),
 					toggle('pageIcon', 'pageIconDesc', 'pageIcon', true),
 					toggle('sidebarNewPage', 'sidebarNewPageDesc',
@@ -4606,6 +4563,8 @@ class NotiaSettingTab extends PluginSettingTab {
 		toggle('autoHideRibbon', 'autoHideRibbonDesc', 'autoHideRibbon');
 		toggle('autoHideTabbar', 'autoHideTabbarDesc', 'autoHideTabbar');
 		toggle('autoHideStatusBar', 'autoHideStatusBarDesc', 'autoHideStatusBar');
+
+		heading('settingPage');
 		const fontSetting = new Setting(containerEl)
 			.setName(t('pageFont'))
 			.setDesc(t('pageFontDesc'));
@@ -4619,10 +4578,7 @@ class NotiaSettingTab extends PluginSettingTab {
 					plugin.settings.pageFont = value as PageFont;
 					await plugin.applySettings();
 				}));
-
-		heading('settingPage');
 		toggle('propertyPills', 'propertyPillsDesc', 'propertyPills');
-		toggle('relativeDates', 'relativeDatesDesc', 'relativeDates');
 		toggle('pageCover', 'pageCoverDesc', 'pageCover');
 		toggle('pageIcon', 'pageIconDesc', 'pageIcon');
 		toggle('sidebarNewPage', 'sidebarNewPageDesc', 'sidebarNewPage');

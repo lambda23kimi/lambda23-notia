@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {
 	pillColorForValue, hashString, isSelectKey,
 	parseCoverValue, parseIconValue, convertBlockLine, blockRange, COVER_GRADIENTS,
-	parseCoverPosition, coverPositionAfterDrag, parseDateValue,
+	parseCoverPosition, coverPositionAfterDrag,
 	parseHexColor, rgbCss, mixRgb, gradientMainColor, dominantColor,
-	relativeDateBucket, isDueKey, fileTypeIconName,
+	fileTypeIconName,
 } from '../src/logic.ts';
 
 test('semantic pill colours match Notion status/priority', () => {
@@ -249,32 +249,6 @@ test('cover drag follows pointer and clamps', () => {
 	assert.equal(coverPositionAfterDrag(50, -100, 400), 75);
 	assert.equal(coverPositionAfterDrag(50, 9999, 400), 0);
 	assert.equal(coverPositionAfterDrag(50, 100, 0), 50);
-});
-
-test('relative date buckets', () => {
-	const now = new Date(2026, 11, 29, 15, 0);
-	const at = (d) => new Date(2026, 11, d);
-	assert.equal(relativeDateBucket(at(28), now, true), 'overdue');
-	assert.equal(relativeDateBucket(at(28), now, false), 'past');
-	assert.equal(relativeDateBucket(at(29), now, false), 'future');
-	assert.equal(relativeDateBucket(at(29), now, true), 'today');
-	assert.equal(relativeDateBucket(at(30), now, true), 'tomorrow');
-	assert.equal(relativeDateBucket(new Date(2027, 0, 5), now, true), 'soon');
-	assert.equal(relativeDateBucket(new Date(2027, 0, 20), now, true), 'future');
-	assert.ok(isDueKey('due'));
-	assert.ok(isDueKey('截止日期'));
-	assert.ok(!isDueKey('created'));
-});
-
-test('date value parsing rejects non-dates and overflow', () => {
-	assert.ok(parseDateValue('2026-12-29'));
-	assert.ok(parseDateValue('2026/12/29 10:30'));
-	assert.ok(parseDateValue('2026-12-29T10:30:00'));
-	assert.ok(parseDateValue('12/29/2026'));
-	assert.ok(parseDateValue('1/1/2027'));
-	assert.equal(parseDateValue('tomorrow'), null);
-	assert.equal(parseDateValue('2026-13-01'), null);
-	assert.equal(parseDateValue(''), null);
 });
 
 test('file type icons differ from plain pages and unify by type', () => {

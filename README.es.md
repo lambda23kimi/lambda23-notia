@@ -67,7 +67,6 @@ sin el plugin la portada no se muestra. Tu nota no se toca en ningún caso.
   y el botón de aleatorio funcionan igual en cualquier idioma.
   La pestaña **Personalizar** genera una portada desde parámetros,
   sin archivo de imagen. La portada se reposiciona arrastrando (Guardar/Cancelar) y la posición se guarda como `coverPosition`; el icono de página aparece en el árbol, marcadores, pestañas, listas de Bases, búsqueda y enlaces entrantes.
-- Fechas coloreadas por cercanía (vencidas en rojo, hoy en naranja).
 - Pastillas con color semántico para status/priority; el resto de
   listas usa la misma paleta con hash estable.
 - Asas de bloque: copiar, duplicar, mover arriba/abajo, convertir, eliminar. Todo con

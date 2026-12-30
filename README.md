@@ -76,16 +76,14 @@ doesn't render. Your note itself is untouched either way.
   `coverPosition` percent in frontmatter (Banners' `banner_y`
   is read too). Page icons follow the page everywhere: file
   tree, bookmarks, tab bar, Bases lists, search and backlinks.
-- **Relative date colours** — dates are coloured by distance:
-  overdue deadlines red, today orange, tomorrow stands out, in properties and Bases. Its own switch.
 - **Semantic property pills** — status and priority get Notion's
   colours (Done green, In progress blue…), other list values hash to a
   stable colour from the same palette. Properties, Bases table,
   kanban, gallery and group headings all agree, and colours refresh
   the moment a value changes. Tags, aliases, lists and links each
   have their own shape.
-- **Block handles** — hover a block in Live Preview for the `+` /
-  ⋮⋮ handle: add below (opens the slash menu), copy, duplicate, move
+- **Block handles** — hover a block in Live Preview for the ⋮⋮
+  handle: copy, duplicate, move
   up/down, turn into heading/to-do/quote/list, delete. Every edit is
   a normal editor transaction, so undo just works. On mobile the
   handle follows your caret with 44px touch targets.

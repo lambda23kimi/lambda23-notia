@@ -62,6 +62,14 @@ body.theme-dark {
 .notia-pill--pink { --notia-pill-bg: var(--notia-pill-pink-bg); --notia-pill-fg: var(--notia-pill-pink-fg); }
 .notia-pill--red { --notia-pill-bg: var(--notia-pill-red-bg); --notia-pill-fg: var(--notia-pill-red-fg); }
 
+/* Plugin-generated Bases gallery covers: passes the image through a
+   custom property so the TS code never sets static inline styles. */
+.bases-cards-item .bases-cards-cover.notia-bases-cover {
+	background-image: var(--notia-cover-image, none);
+	background-size: cover;
+	background-position: center;
+}
+
 /* Select-like longtext values become pills (properties + Bases).
    The plugin adds .notia-pill + colour class to the element. */
 .bases-td .metadata-input-longtext.notia-pill { align-self: center; }
@@ -69,8 +77,7 @@ body.theme-dark {
 .bases-td .metadata-input-longtext.notia-pill,
 .bases-cards-line.notia-pill,
 .bases-kanban-card-line.notia-pill,
-.bases-group-value.notia-pill,
-.bases-list-item .bases-rendered-value.notia-pill {
+.bases-group-value.notia-pill {
 	max-width: 180px;
 }
 
@@ -118,28 +125,30 @@ body.is-mobile .notia-list-chip { width: 26px; height: 26px; }
 body.notia-autohide-ribbon .workspace-ribbon {
 	position: fixed;
 	left: 8px;
-	top: 6px;
-	bottom: 8px;
+	top: 50%;
 	z-index: 40;
 	/* App parks the ribbon with a 40px top margin and a 46px width
-	   that clips its own icons once bordered; float it properly. */
+	   that clips its own icons once bordered; float it properly. The
+	   card hugs the icon stack (it grows with the button count) and
+	   sits centred in the window, capped so a long stack stays on
+	   screen. */
+	max-height: calc(100% - 14px);
 	margin: 0;
 	width: 52px;
 	border-radius: 12px;
-	transform: translateX(calc(-100% - 16px));
+	transform: translateY(-50%) translateX(calc(-100% - 16px));
 	opacity: 0;
 	pointer-events: none;
+	justify-content: center;
 	transition: transform var(--notia-motion) var(--notia-motion-ease), opacity var(--notia-motion) var(--notia-motion-ease);
 }
 body.notia-autohide-ribbon.notia-reveal-ribbon .workspace-ribbon {
-	transform: translateX(0);
+	transform: translateY(-50%) translateX(0);
 	opacity: 1;
 	pointer-events: auto;
-	/* Top joint: the card's first icon (sidebar toggle) centres on
-	   the sidebar tab-strip row beside it instead of floating a
-	   half-row lower (top 6 + padding-top 2 + 32px toggle centres
-	   at 24px, the tab strip at 23px). */
-	padding-top: 2px;
+	/* Equal block padding keeps the stack centred inside the hugging
+	   card without depending on the active theme's ribbon padding. */
+	padding-block: 10px;
 	/* One ground for the whole floating card — the toggle included;
 	   no element inside may wear a different grey (bug 17). */
 	background: var(--background-secondary);
@@ -147,11 +156,39 @@ body.notia-autohide-ribbon.notia-reveal-ribbon .workspace-ribbon {
 	border-radius: 14px;
 	box-shadow: 0 12px 32px rgba(15, 15, 15, 0.18),
 		0 2px 6px rgba(15, 15, 15, 0.08);
-	overflow: visible;
+	overflow-x: hidden;
+	overflow-y: auto;
+}
+/* The app draws a 46x40 drag strip as the ribbon's ::before (it earns
+   its keep over the in-flow ribbon's top titlebar band). Floating the
+   ribbon fixed makes the ribbon its containing block, so the strip
+   lands on the top of the card and swallows every pointer event aimed
+   at the first icon — the icon isn't clickable. Drop the strip in the
+   floating ribbon; the window keeps its other drag zones. */
+body.notia-autohide-ribbon .workspace-ribbon.mod-primary::before {
+	display: none;
+}
+/* Frameless macOS, windowed: the floating ribbon leaves the sidebar
+   flush with the window edge, where the native traffic lights / drag
+   zone sit. The app's own padding assumes an in-flow ribbon and leaves
+   the tabs partly under the buttons, so reserve the full 80px button
+   zone. Fullscreen hides the traffic lights and the app zeroes its
+   padding there — let the tabs sit at the sidebar's left edge instead. */
+body.mod-macos.notia-autohide-ribbon.is-hidden-frameless:not(.is-fullscreen)
+	.workspace-tabs.mod-top-left-space .workspace-tab-header-container {
+	padding-left: calc(var(--size-4-2) + 80px);
 }
 body.notia-autohide-ribbon .workspace-ribbon .sidebar-toggle-button {
 	background: transparent;
 	box-shadow: none;
+}
+/* Centre every ribbon icon as one column: settings no longer pin to
+   the bottom, and an empty settings group adds no trailing gap. */
+body.notia-autohide-ribbon .workspace-ribbon .side-dock-settings {
+	margin-top: 0;
+}
+body.notia-autohide-ribbon .workspace-ribbon .side-dock-settings:empty {
+	display: none;
 }
 /* Tab bar: pulled out of flow with a negative margin equal to its
    measured height (--notia-tabbar-h set by the plugin), so the
@@ -252,7 +289,6 @@ body.is-mobile .notia-page-header.has-cover .notia-page-icon {
 	pointer-events: none;
 	transition: opacity var(--notia-motion-fast) var(--notia-motion-ease);
 }
-.notia-block-gutter.is-compact .notia-block-btn:first-child { display: none; }
 .notia-block-gutter.is-visible {
 	opacity: 1;
 	pointer-events: auto;
@@ -417,7 +453,7 @@ body.is-mobile .notia-add-bar .notia-add-btn {
 .notia-slash-icon .svg-icon { width: 16px; height: 16px; }
 .notia-slash-alias {
 	margin-left: auto;
-	color: var(--text-faint);
+	color: var(--text-muted);
 	font-size: 12px;
 }
 
@@ -690,7 +726,6 @@ body .modal-container input.notia-modal-input {
 	box-sizing: border-box;
 }
 body .modal-container input.notia-modal-input:focus {
-	box-shadow: inset 0 0 0 1px var(--background-modifier-border-focus);
 	outline: none;
 }
 body .modal-container input.notia-modal-input::placeholder {
@@ -1104,108 +1139,21 @@ body.is-mobile .modal-container .notia-picker-footer button {
 }
 .setting-item.is-disabled { opacity: 0.45; }
 
-/* ─── Bases list columns (40px rows, aligned meta) ───────────────────
-   The virtualiser measures content height, so min-height here is
-   what makes rows 40px instead of the app's 22px sentence lines
-   (48px on mobile, where the row is a touch target). Notion's
-   list keeps the title as the scan target and parks properties
-   at the far right; the old 300px fixed tag track starved the
-   title and left a dead band mid-row, so tags now yield first. */
-.bases-list-item-properties {
-	min-height: 40px;
-	align-items: center;
-	gap: 14px;
-}
-.bases-list-item {
-	width: 100%;
-	box-sizing: border-box;
-}
-.bases-list-item .notia-list-col-title {
-	flex: 1 1 0;
-	min-width: 0;
-	font-size: 14.5px;
-	font-weight: 500;
-	color: var(--text-normal);
-}
-.bases-list-item .notia-list-col-title .bases-rendered-value {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.bases-list-item .notia-list-col-status {
-	flex: 0 0 104px;
-}
-.bases-list-item .notia-list-col-date {
-	/* Right-aligned tabular dates: one clean right edge instead
-	   of a ragged one (12/18/2026 vs 3/1/2027). */
-	flex: 0 0 88px;
-	justify-content: flex-end;
-	text-align: right;
-	font-variant-numeric: tabular-nums;
-}
-.bases-list-item .notia-list-col-tags {
-	flex: 0 1 208px;
-	min-width: 0;
-	overflow: hidden;
-	/* Extra tags dissolve at the track edge, never sliced. */
-	-webkit-mask-image: linear-gradient(to right,
-		black calc(100% - 40px), transparent calc(100% - 4px));
-	mask-image: linear-gradient(to right,
-		black calc(100% - 40px), transparent calc(100% - 4px));
-}
-.bases-list-item .notia-list-col-tags .value-list-container {
-	flex-wrap: nowrap;
-	overflow: hidden;
-}
-.bases-list-item .notia-list-col-meta {
-	flex: 0 1 auto;
-	max-width: 128px;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-/* Mobile: taller touch rows, narrower meta tracks so the title
-   keeps at least half the phone width instead of truncating to
-   a few characters behind status + date. */
-body.is-mobile .bases-list-item-properties {
-	min-height: 48px;
-	gap: 10px;
-}
-body.is-mobile .bases-list-item .notia-list-col-title { font-size: 15px; }
-body.is-mobile .bases-list-item .notia-list-col-status { flex-basis: 96px; }
-body.is-mobile .bases-list-item .notia-list-col-date { flex-basis: 80px; }
-body.is-phone .bases-list-item .notia-list-col-tags { display: none; }
-body.is-phone .bases-list-item .notia-list-col-status { flex-basis: 92px; }
-body.is-phone .bases-list-item .notia-list-col-date { flex-basis: 76px; }
-/* Status pill: one 24px form, Not started included (gray fill). */
-.bases-list-item .notia-list-col-status .notia-pill {
-	height: 24px;
-	padding: 0 9px;
-}
-/* Tags sit one step quieter than status in the row hierarchy. */
-.bases-list-item .notia-list-col-tags .tag {
-	height: 22px;
-	font-size: 11.5px;
-	opacity: 0.88;
-}
-
 /* Mobile pills: 28px touch-friendly form */
 body.is-mobile .notia-pill {
 	height: 28px;
 	padding: 0 10px;
 }
-body.is-mobile .bases-list-item .notia-list-col-status .notia-pill {
-	height: 28px;
-}
-body.is-mobile .bases-list-item .notia-list-col-tags .tag {
-	height: 24px;
-}
 /* Cards are JS-fixed height and each property line is a 20px row;
    a 24px (mobile 28px) pill overflows the line and its text gets
    clipped at the bottom. Card pills match the row height. */
 .bases-cards-item .notia-pill,
+body.is-mobile .bases-cards-item .notia-pill {
+	height: 22px;
+	line-height: 20px;
+	padding: 0 8px;
+}
 .bases-kanban-card .notia-pill,
-body.is-mobile .bases-cards-item .notia-pill,
 body.is-mobile .bases-kanban-card .notia-pill {
 	height: 20px;
 	line-height: 18px;
@@ -1311,24 +1259,6 @@ body.is-mobile .notia-reposition-hint {
 }
 body.is-mobile .notia-reposition-bar .notia-add-btn { min-height: 44px; }
 
-/* ─── Relative date colours ─────────────────────────────────────────── */
-/* Text colour only (no pill), so dates stay quiet in tables:
-   overdue red, today orange, tomorrow yellow-brown;
-   further out and non-deadline dates stay neutral. */
-.notia-date--overdue, .notia-date--overdue input,
-.notia-date--overdue .bases-rendered-value {
-	color: var(--notia-pill-red-fg);
-	font-weight: 600;
-}
-.notia-date--today, .notia-date--today input,
-.notia-date--today .bases-rendered-value {
-	color: var(--notia-pill-orange-fg);
-	font-weight: 600;
-}
-.notia-date--tomorrow, .notia-date--tomorrow input,
-.notia-date--tomorrow .bases-rendered-value {
-	color: var(--notia-pill-yellow-fg);
-}
 .notia-tree-icon {
 	display: inline-flex;
 	align-items: center;
@@ -1339,6 +1269,23 @@ body.is-mobile .notia-reposition-bar .notia-add-btn { min-height: 44px; }
 	margin-right: 4px;
 	font-size: 13px;
 	line-height: 1;
+}
+/* Search / link rows: the page icon takes the same absolute 8px slot
+   the native collapse chevron uses (label column stays 40px from the
+   pane edge), instead of pushing the title 20px right. Only rows
+   without a visible chevron get the injected class. */
+body .workspace-leaf-content[data-type="backlink"] .notia-tree-row,
+body .workspace-leaf-content[data-type="outgoing-link"] .notia-tree-row,
+body .notia-tree-row.search-result-file-title {
+	position: relative;
+	padding-inline-start: 28px;
+}
+body .notia-tree-row > .notia-tree-icon {
+	position: absolute;
+	inset-inline-start: 8px;
+	top: 50%;
+	transform: translateY(-50%);
+	margin: 0;
 }
 .notia-tree-icon .notia-icon-img {
 	width: 16px;
@@ -2072,18 +2019,6 @@ body.is-mobile .modal-container .modal.notia-picker-modal .notia-picker-footer b
 	padding: 0 20px;
 }
 
-/* Mobile Bases list without the theme: same simple list — no
-   card fill, border, radius or shadow on rows (2026-12-29). */
-body.is-mobile .bases-list-item {
-	background: transparent;
-	border: none;
-	border-bottom: 1px solid var(--background-modifier-border);
-	border-radius: 0;
-	box-shadow: none;
-	margin: 0;
-}
-body.is-mobile .bases-list-item:last-child { border-bottom: none; }
-
 /* ─── Motion system (one curve, three durations) ─────────────────────
    Every transition/animation in this file rides these variables;
    reduced motion zeroes the durations in this one place instead
@@ -2166,7 +2101,6 @@ body button.notia-page-icon:hover {
 }
 
 /* ─── Block handle cursors ─────────────────────────────────────────── */
-.notia-block-btn.is-add { cursor: pointer; }
 .notia-block-btn.is-grip { cursor: grab; }
 .notia-block-btn.is-grip:active { cursor: grabbing; }
 

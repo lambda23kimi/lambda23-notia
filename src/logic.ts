@@ -566,67 +566,6 @@ export function coverPositionAfterDrag(
 	return clampPercent(startPercent - (dyPx / overflowPx) * 100);
 }
 
-// ─── Relative date colouring ─────────────────────────────────────────
-
-export type RelativeDateBucket =
-	| 'overdue' | 'today' | 'tomorrow' | 'soon' | 'future' | 'past';
-
-/** Property names that read as deadlines: only these go red when
- * past. A created/modified date in the past is normal, not overdue. */
-const DUE_KEYS = new Set([
-	'due', 'deadline', 'due date', 'duedate', 'due_date', 'target date', 'expires',
-	'expiry', '截止', '截止日期', '截止时间', '到期', '到期日', '到期时间', '期限', '締切', '期限日',
-]);
-
-export function isDueKey(key: string): boolean {
-	return DUE_KEYS.has(key.trim().toLowerCase());
-}
-
-/** Parse a rendered date/datetime value (ISO-ish, as Obsidian and
- * Bases render them). Returns null for anything else — relative
- * text like "tomorrow" is left uncoloured rather than guessed. */
-export function parseDateValue(text: string): Date | null {
-	const value = text.trim();
-	// ISO (2026-12-29) and Obsidian's locale rendering (12/29/2026).
-	const iso = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(value);
-	const mdy = iso ? null
-		: /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?$/i.exec(value);
-	if (!iso && !mdy) return null;
-	const y = iso ? iso[1] : mdy?.[3];
-	const mo = iso ? iso[2] : mdy?.[1];
-	const d = iso ? iso[3] : mdy?.[2];
-	const h = iso ? iso[4] : mdy?.[4];
-	const mi = iso ? iso[5] : mdy?.[5];
-	const s = iso ? iso[6] : mdy?.[6];
-	const date = new Date(
-		Number(y), Number(mo) - 1, Number(d),
-		Number(h ?? 0), Number(mi ?? 0), Number(s ?? 0),
-	);
-	// Reject overflow dates the constructor silently rolls over.
-	if (date.getFullYear() !== Number(y)
-		|| date.getMonth() !== Number(mo) - 1
-		|| date.getDate() !== Number(d)) return null;
-	return date;
-}
-
-/** Bucket a date relative to today (local calendar days). */
-export function relativeDateBucket(
-	date: Date, now: Date, isDue: boolean,
-): RelativeDateBucket {
-	const day = (value: Date): number => Date.UTC(
-		value.getFullYear(), value.getMonth(), value.getDate(),
-	) / 86400000;
-	const diff = day(date) - day(now);
-	// Only deadlines enter the urgency scale; a created/modified
-	// date being today or past is normal, never an alarm.
-	if (!isDue) return diff < 0 ? 'past' : 'future';
-	if (diff < 0) return 'overdue';
-	if (diff === 0) return 'today';
-	if (diff === 1) return 'tomorrow';
-	if (diff <= 7) return 'soon';
-	return 'future';
-}
-
 /**
  * One file-type glyph everywhere (file tree, bookmarks, tab bar,
  * search/backlink rows): a .base or .canvas must not wear the
