@@ -2153,27 +2153,47 @@ body .modal-container .notia-picker-footer button:disabled {
 	cursor: default;
 }
 
-/* Undo action inside a Notice + settings slash banner */
+/* Undo action inside a Notice + settings slash banner.
+   Notices are always dark, so the button uses light-on-dark
+   colours in both app themes. */
 .notice .notia-undo-btn {
 	margin-inline-start: 10px;
 	padding: 2px 10px;
 	border: none;
 	border-radius: 6px;
-	background: var(--background-modifier-hover);
+	background: color-mix(in oklch, white 18%, transparent);
 	box-shadow: none;
-	color: var(--text-normal);
+	color: var(--text-on-accent);
 	font-weight: 600;
 	cursor: pointer;
 	transition: background-color var(--notia-motion-fast) var(--notia-motion-ease),
 		transform var(--notia-motion-fast) var(--notia-motion-ease);
 }
+.notice .notia-undo-btn:hover {
+	background: color-mix(in oklch, white 30%, transparent);
+}
 .notice .notia-undo-btn:active { transform: scale(0.97); }
+body.is-mobile .notice .notia-undo-btn {
+	min-height: 44px;
+	padding: 10px 16px;
+}
 .notice .notia-undo-btn:disabled { opacity: 0.45; cursor: default; }
 .setting-item.notia-slash-banner .setting-item-control {
 	flex-wrap: wrap;
 	gap: 8px;
 }
 body.is-mobile .setting-item.notia-slash-banner .setting-item-control button {
+	min-height: 44px;
+}
+/* Companion-theme banner at the top of the settings tab */
+.setting-item.notia-theme-status {
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+	padding: 12px 16px;
+	margin-bottom: 16px;
+}
+body.is-mobile .setting-item.notia-theme-status .setting-item-control button {
 	min-height: 44px;
 }
 

@@ -73,6 +73,8 @@ interface NotiaSettings {
 	seenChromeHint: boolean;
 	/** Internal: slash-conflict notice already shown once. */
 	seenSlashConflict: boolean;
+	/** Internal: companion-theme hint already shown once. */
+	seenThemeHint: boolean;
 }
 
 const DEFAULT_SETTINGS: NotiaSettings = {
@@ -97,6 +99,7 @@ const DEFAULT_SETTINGS: NotiaSettings = {
 	autoEmojiConsentedFor: '',
 	seenChromeHint: false,
 	seenSlashConflict: false,
+	seenThemeHint: false,
 };
 
 type ChromeBar = 'ribbon' | 'tabbar' | 'status-bar';
@@ -133,6 +136,7 @@ export default class NotiaPlugin extends Plugin {
 	private coverObserved = new WeakSet<HTMLElement>();
 	private rectCache = new WeakMap<Element, { rect: DOMRect; at: number }>();
 	private basenameCache: Map<string, TFile[]> | null = null;
+	private themeHintTimer: number | null = null;
 
 	t(key: TranslationKey, params?: Record<string, string>): string {
 		return translate(this.lang, key, params);
@@ -287,14 +291,69 @@ export default class NotiaPlugin extends Plugin {
 		});
 	}
 
+	/** Is the companion Lambda23 Notia theme the active theme? */
+	notiaThemeActive(): boolean {
+		const customCss = (this.app as unknown as {
+			customCss?: { theme?: string };
+		}).customCss;
+		return customCss?.theme === 'Lambda23 Notia';
+	}
+
+	/** Open the companion theme's install page in Obsidian. */
+	openThemeInstall(): void {
+		window.open('obsidian://show-theme?id=lambda23-notia');
+	}
+
+	/** One-time companion prompt: plugin installed, theme not
+	 * active. Shown once ever, never nagged again; the settings
+	 * banner carries the same offer permanently. */
+	private themePairHint(delayMs: number): void {
+		if (this.settings.seenThemeHint) return;
+		if (this.notiaThemeActive()) {
+			// Pair already complete: never prompt, even if the
+			// user switches theme away later.
+			this.settings.seenThemeHint = true;
+			void this.saveSettings();
+			return;
+		}
+		const show = () => {
+			this.themeHintTimer = null;
+			// Mark seen only when the notice actually shows, so
+			// quitting during the delay does not lose the prompt.
+			this.settings.seenThemeHint = true;
+			void this.saveSettings();
+			const fragment = createFragment();
+			fragment.createSpan({ text: this.t('themeHint') });
+			const btn = fragment.createEl('button', {
+				cls: 'notia-undo-btn', text: this.t('getTheme'),
+				attr: { type: 'button' },
+			});
+			const notice = new Notice(fragment, 10000);
+			btn.addEventListener('click', (evt) => {
+				evt.stopPropagation();
+				this.openThemeInstall();
+				notice.hide();
+			});
+		};
+		if (delayMs > 0) this.themeHintTimer = window.setTimeout(show, delayMs);
+		else show();
+	}
+
 	private firstRunGuidance(): void {
 		// Slash conflict: warn once ever; afterwards the settings
 		// banner carries the one-click fix, no startup nagging.
-		if (this.slashConflict() && !this.settings.seenSlashConflict) {
+		const slashNoticeComing = this.slashConflict()
+			&& !this.settings.seenSlashConflict;
+		if (slashNoticeComing) {
 			this.settings.seenSlashConflict = true;
 			void this.saveSettings();
 			new Notice(this.t('slashConflict'), 8000);
 		}
+		// Companion hint waits out any first-run notice (slash
+		// conflict and/or chrome) so notices never stack.
+		const chromeNoticeComing = !this.settings.seenChromeHint
+			&& !Platform.isMobile;
+		this.themePairHint(slashNoticeComing || chromeNoticeComing ? 8500 : 0);
 		if (this.settings.seenChromeHint || Platform.isMobile) return;
 		this.settings.seenChromeHint = true;
 		void this.saveSettings();
@@ -309,6 +368,8 @@ export default class NotiaPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		if (this.themeHintTimer) window.clearTimeout(this.themeHintTimer);
+		this.themeHintTimer = null;
 		this.observer?.disconnect();
 		this.observer = null;
 		if (this.scanTimer) window.clearTimeout(this.scanTimer);
@@ -2761,23 +2822,6 @@ export default class NotiaPlugin extends Plugin {
 		return { text: doc.sliceString(from, to), from, to };
 	}
 
-	private addBlockBelow(): void {
-		const view = this.gutterView;
-		if (!view) return;
-		const block = this.blockText(view);
-		if (!block || !this.verifyBlock(view, block)) {
-			new Notice(this.t('blockChanged'));
-			this.hideGutter();
-			return;
-		}
-		view.dispatch({
-			changes: { from: block.to, insert: '\n\n/' },
-			selection: { anchor: block.to + 3 },
-			userEvent: 'input.type',
-		});
-		view.focus();
-		this.hideGutter();
-	}
 
 	/** Menu actions re-check the block text: if the document changed
 	 * under the open handle, act on nothing rather than wrong text. */
@@ -4265,6 +4309,20 @@ class NotiaSettingTab extends PluginSettingTab {
 			.onClick(() => resolve('notia')));
 	}
 
+	/** Companion-theme banner, shared by the declarative
+	 * definitions and the legacy display() so both settings
+	 * surfaces say and do the same thing. */
+	private renderThemeBanner(setting: Setting): void {
+		const plugin = this.plugin;
+		setting.setClass('notia-theme-status');
+		if (!this.themeActive()) {
+			setting.addButton((btn) => btn
+				.setButtonText(plugin.t('getTheme'))
+				.setCta()
+				.onClick(() => plugin.openThemeInstall()));
+		}
+	}
+
 	getSettingDefinitions(): SettingDefinitionItem[] {
 		const t = (key: TranslationKey) => this.plugin.t(key);
 		const toggle = (
@@ -4280,18 +4338,10 @@ class NotiaSettingTab extends PluginSettingTab {
 		const autoOn = () => this.plugin.settings.autoEmojiEnabled;
 		return [
 			{
-				name: t(themeOn ? 'themeActive' : 'themeInactive'),
-				desc: themeOn ? undefined : t('openThemeGallery'),
-				action: () => {
-					if (themeOn) return;
-					const setting = (this.app as unknown as {
-						setting?: {
-							open: () => void;
-							openTabById: (id: string) => void;
-						};
-					}).setting;
-					setting?.open();
-					setting?.openTabById('appearance');
+				name: t(themeOn ? 'themeActive' : 'pairThemeTitle'),
+				desc: themeOn ? undefined : t('pairThemeDesc'),
+				render: (setting) => {
+					this.renderThemeBanner(setting);
 				},
 			},
 			{
@@ -4432,10 +4482,7 @@ class NotiaSettingTab extends PluginSettingTab {
 	}
 
 	private themeActive(): boolean {
-		const customCss = (this.app as unknown as {
-			customCss?: { theme?: string };
-		}).customCss;
-		return customCss?.theme === 'Lambda23 Notia';
+		return this.plugin.notiaThemeActive();
 	}
 
 
@@ -4502,22 +4549,9 @@ class NotiaSettingTab extends PluginSettingTab {
 		containerEl.empty();
 		const themeOn = this.themeActive();
 		const status = new Setting(containerEl)
-			.setName(t(themeOn ? 'themeActive' : 'themeInactive'))
-			.setClass('notia-theme-status');
-		if (!themeOn) {
-			status.addButton((btn) => btn
-				.setButtonText(t('openThemeGallery'))
-				.onClick(() => {
-					const setting = (this.app as unknown as {
-						setting?: {
-							open: () => void;
-							openTabById: (id: string) => void;
-						};
-					}).setting;
-					setting?.open();
-					setting?.openTabById('appearance');
-				}));
-		}
+			.setName(t(themeOn ? 'themeActive' : 'pairThemeTitle'));
+		if (!themeOn) status.setDesc(t('pairThemeDesc'));
+		this.renderThemeBanner(status);
 
 		if (plugin.slashConflict()) {
 			this.renderSlashBanner(new Setting(containerEl)

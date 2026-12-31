@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.19
+
+- **The pair is now obvious**: Lambda23 Notia is a plugin plus a
+  companion theme. If the theme is not active, the plugin says so
+  once — on first enable, and once after upgrading — with a
+  button that opens the theme's install page. The settings tab
+  carries the same offer as a banner at the top until the theme
+  is active, and both READMEs lead with the pairing.
+- Notice buttons are readable again on the always-dark notice
+  background, and get a 44px touch target on mobile.
+
 ## 0.4.18
 
 - **Floating ribbon and traffic lights fixed**: the first

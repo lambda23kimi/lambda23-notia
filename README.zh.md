@@ -4,6 +4,8 @@
 
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Español](README.es.md)
 
+> **两件套的一半。** 这是 Lambda23 Notia 的插件，[配套主题](https://community.obsidian.md/themes/lambda23-notia)带来页面式的侧边栏、标签页和 Bases。两半各自能用，装齐才是完整的 Notia。
+
 ![Notia：Bases 表格被重塑成数据库页面，status、priority 与标签都是彩色 pill](https://raw.githubusercontent.com/lambda23kimi/lambda23-notia-theme/main/screenshots/main.png)
 
 这是 [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme))

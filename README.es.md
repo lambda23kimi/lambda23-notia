@@ -4,6 +4,8 @@
 
 [English](README.md) · [简体中文](README.zh.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **Español**
 
+> **Una mitad de la pareja.** Este es el plugin de Lambda23 Notia; el [tema compañero](https://community.obsidian.md/themes/lambda23-notia) aporta la barra lateral, las pestañas y Bases con aspecto de página. Cada mitad funciona sola: instala ambas para el Notia completo.
+
 ![Notia: una tabla de Bases que se lee como una página de base de datos, con pastillas de status, priority y etiquetas](https://raw.githubusercontent.com/lambda23kimi/lambda23-notia-theme/main/screenshots/main.png)
 
 El plugin complementario del tema [Lambda23 Notia](https://community.obsidian.md/themes/lambda23-notia) ([GitHub](https://github.com/lambda23kimi/lambda23-notia-theme)), útil también por sí solo con otros temas: portadas e iconos, pastillas semánticas, asas de bloque, menú
