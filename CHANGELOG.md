@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0
+
+- **Drag blocks by the handle**: on desktop, grab the ⋮⋮ handle and
+  the whole block moves with you, with a drop indicator showing
+  where it will land. A nested list carries its subtree, ordered
+  lists renumber themselves, and Esc cancels mid-drag. On mobile,
+  move up/down in the block menu does the carrying.
+- **Cover picker, redone**: one side browses and searches the
+  images already in your vault; the other auto-generates a cover —
+  solid, gradient, 2–3 colour mixes and generated motifs, 35 styles
+  across 12 palettes. The preview is the 5:1 banner exactly as it
+  will sit on the page, and you can drag inside it to shift the
+  artwork. Random comes in two flavours: draw from every type, or
+  stay in the type you're looking at.
+- **Block menu, completed**: copy is now two honest entries —
+  **Copy content** and **Copy block link** — and move up/down move
+  whole blocks reliably, list subtrees included.
+- **Smart pick**: the emoji picker button has a clearer name. Same
+  feature, same rules — off by default, your own endpoint, and
+  nothing is sent until you tap it and confirm.
+- **Theme fixes** (0.5.30): other plugins' toolbar buttons are no
+  longer inflated by Notia's button styling (gogoga Mind Map is the
+  one I caught), the right sidebar toggle blends into its header on
+  frameless macOS, Bases cells no longer flash a hover overlay,
+  gallery cards sit calmer, and dark-mode property pills are softer
+  with a faint ring. The floating sidebar and ribbon got a polish
+  pass too.
+
 ## 0.4.19
 
 - **The pair is now obvious**: Lambda23 Notia is a plugin plus a

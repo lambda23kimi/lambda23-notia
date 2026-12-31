@@ -5,7 +5,9 @@ import {
 	parseCoverValue, parseIconValue, convertBlockLine, blockRange, COVER_GRADIENTS,
 	parseCoverPosition, coverPositionAfterDrag,
 	parseHexColor, rgbCss, mixRgb, gradientMainColor, dominantColor,
-	fileTypeIconName,
+	fileTypeIconName, buildDragBlocks, dragBlockAt, minimalTextEdit,
+	moveBlockTo, moveBlockStep, stripBlockId, headingAnchorText,
+	blockIdOnOwnLine,
 } from '../src/logic.ts';
 
 test('semantic pill colours match Notion status/priority', () => {
@@ -299,4 +301,366 @@ test('dominant colour prefers the coloured mass over pale sky', () => {
 	// transparent pixels are ignored; empty input is null
 	assert.equal(dominantColor([0, 0, 0, 0]), null);
 	assert.equal(dominantColor([]), null);
+});
+
+test('drag block tree: top-level blocks and nested list items', () => {
+	const lines = [
+		'---', 'x: 1', '---',
+		'# H', '',
+		'p1', 'p2', '',
+		'- a', '  - a1', '  - a2', '- b', '',
+		'> q1', '> q2', '',
+		'| h |', '| - |', '| c |', '',
+		'tail',
+	];
+	const blocks = buildDragBlocks(lines);
+	const shape = blocks.map((b) => [b.start, b.end, b.isList, b.indent]);
+	assert.deepEqual(shape, [
+		[3, 3, false, 0], [5, 6, false, 0],
+		[8, 10, true, 0], [9, 9, true, 2], [10, 10, true, 2],
+		[11, 11, true, 0],
+		[13, 14, false, 0], [16, 18, false, 0], [20, 20, false, 0],
+	]);
+	assert.equal(blocks[2].children.length, 2);
+	assert.equal(blocks[3].parent, 2);
+	assert.equal(dragBlockAt(blocks, 9).start, 9); // nested item wins
+	assert.equal(dragBlockAt(blocks, 6).start, 5); // paragraph line
+	assert.equal(dragBlockAt(blocks, 2), null); // frontmatter
+});
+
+test('moveBlockTo: sibling reorder and paragraph blank separation', () => {
+	const lines = ['A', '', 'B', '', 'C'];
+	const blocks = buildDragBlocks(lines);
+	const movedA = moveBlockTo(lines, blocks[0], blocks[2], 'after');
+	assert.deepEqual(movedA, ['B', '', 'C', '', 'A']);
+	const movedC = moveBlockTo(lines, blocks[2], blocks[0], 'before');
+	assert.deepEqual(movedC, ['C', '', 'A', '', 'B']);
+	const movedB = moveBlockTo(lines, blocks[1], blocks[0], 'before');
+	assert.deepEqual(movedB, ['B', '', 'A', '', 'C']);
+});
+
+test('moveBlockTo: list subtree moves with reindent and inside', () => {
+	const lines = ['- a', '  - a1', '  - a2', '- b', '', 'tail'];
+	const blocks = buildDragBlocks(lines);
+	const a = blocks[0]; const a1 = blocks[1]; const b = blocks[3];
+	// whole subtree a moves after tail, retaining its child indent
+	assert.deepEqual(
+		moveBlockTo(lines, a, blocks[4], 'after'),
+		['- b', '', 'tail', '', '- a', '  - a1', '  - a2'],
+	);
+	// a1 moves to sibling of b at indent 0
+	assert.deepEqual(
+		moveBlockTo(lines, a1, b, 'after'),
+		['- a', '  - a2', '- b', '- a1', '', 'tail'],
+	);
+	// b drops inside leaf a1? (a1 itself leaf) -> indent step 2 spaces
+	assert.deepEqual(
+		moveBlockTo(lines, b, a1, 'inside', '  '),
+		['- a', '  - a1', '    - b', '  - a2', '', 'tail'],
+	);
+	// nesting under a leaf item at top-level
+	const deep = ['- 1', '  - 2', '    - 3', '      - 4', '- 5'];
+	const db = buildDragBlocks(deep);
+	assert.equal(db[0].end, 3);
+	assert.equal(db[1].end, 3);
+	assert.equal(db[2].end, 3);
+	assert.equal(db[3].end, 3);
+	assert.equal(db[4].end, 4);
+	assert.equal(db[0].children[0], 1);
+	assert.equal(db[1].children[0], 2);
+	assert.equal(db[2].children[0], 3);
+	const flat = ['- x', '- y'];
+	const fb = buildDragBlocks(flat);
+	assert.deepEqual(moveBlockTo(flat, fb[1], fb[0], 'inside', '	'), ['- x', '	- y']);
+	// moving into own subtree is rejected
+	assert.equal(moveBlockTo(lines, a, a1, 'after'), null);
+	assert.equal(moveBlockTo(lines, a, a, 'inside'), null);
+});
+
+test('moveBlockTo: non-list drops never land inside a nested list item', () => {
+	const lines = ['para', '', '- a', '  - child'];
+	const blocks = buildDragBlocks(lines);
+	assert.equal(moveBlockTo(lines, blocks[0], blocks[2], 'after'), null);
+	assert.equal(moveBlockTo(lines, blocks[0], blocks[2], 'before'), null);
+	assert.deepEqual(
+		moveBlockTo(lines, blocks[0], blocks[1], 'after'),
+		['- a', '  - child', '', 'para'],
+	);
+});
+
+test('moveBlockTo: ordered list siblings renumber after a move', () => {
+	const lines = ['1. one', '2. two', '  1. child a', '  2. child b', '3. three'];
+	const blocks = buildDragBlocks(lines);
+	// move three before one
+	const moved = moveBlockTo(lines, blocks[4], blocks[0], 'before');
+	assert.deepEqual(moved, [
+		'1. three', '2. one', '3. two', '  1. child a', '  2. child b',
+	]);
+	// move child b before child a -> nested renumber
+	const movedChild = moveBlockTo(lines, blocks[3], blocks[2], 'before');
+	assert.deepEqual(movedChild, [
+		'1. one', '2. two', '  1. child b', '  2. child a', '3. three',
+	]);
+});
+
+test('moveBlockTo: navigating across lists never renumbers an unrelated list', () => {
+	// Moving task items beside an ordered list with a custom start must
+	// leave that ordered list exactly as written.
+	const tasks = ['- [ ] a', '- [ ] b', '- [ ] c', '', '5. five', '6. six'];
+	const tb = buildDragBlocks(tasks);
+	assert.deepEqual(moveBlockTo(tasks, tb[0], tb[2], 'after'), [
+		'- [ ] b', '- [ ] c', '- [ ] a', '', '5. five', '6. six',
+	]);
+	// Inserting a bullet between ordered items splits the run: both
+	// sides restart at 1.
+	const split = ['1. a', '2. b', '3. c', '4. d', '', '- task'];
+	const sb = buildDragBlocks(split);
+	assert.deepEqual(moveBlockTo(split, sb[sb.length - 1], sb[1], 'after'), [
+		'1. a', '2. b', '- task', '1. c', '2. d',
+	]);
+	// A paragraph dropped between ordered items does the same.
+	const para = ['1. a', '2. b', '3. c', '4. d', '', 'para'];
+	const pb = buildDragBlocks(para);
+	assert.deepEqual(moveBlockTo(para, pb[pb.length - 1], pb[1], 'after'), [
+		'1. a', '2. b', '', 'para', '', '1. c', '2. d',
+	]);
+	// Unordered item leaving the middle of an ordered list joins the
+	// ordered neighbours into one renumbered run.
+	const join = ['5. a', '- task', '6. b'];
+	const jb = buildDragBlocks(join);
+	assert.deepEqual(moveBlockTo(join, jb[1], jb[2], 'after'), [
+		'1. a', '2. b', '- task',
+	]);
+});
+
+test('moveBlockTo: loose lists keep their blank separators', () => {
+	// Dropping an item back into its current slot is a byte-for-byte no-op.
+	const loose = ['- a', '', '- b', '', '- c'];
+	const lb = buildDragBlocks(loose);
+	assert.deepEqual(moveBlockTo(loose, lb[1], lb[0], 'after'), loose);
+	assert.deepEqual(moveBlockTo(loose, lb[1], lb[1], 'before'), loose);
+	// Reordering a loose list keeps a blank line between every pair.
+	assert.deepEqual(moveBlockTo(loose, lb[0], lb[2], 'after'), [
+		'- b', '', '- c', '', '- a',
+	]);
+	assert.deepEqual(moveBlockTo(loose, lb[1], lb[2], 'after'), [
+		'- a', '', '- c', '', '- b',
+	]);
+	// The surrounding paragraphs keep their single blank line.
+	const framed = ['Intro', '', '- a', '', '- b', '', 'Outro'];
+	const fb = buildDragBlocks(framed);
+	assert.deepEqual(moveBlockTo(framed, fb[1], fb[2], 'after'), [
+		'Intro', '', '- b', '', '- a', '', 'Outro',
+	]);
+});
+
+test('moveBlockStep: every block type moves as one unit', () => {
+	const cases = [
+		[['# Head', '', 'Para', ''], 0, 1, ['Para', '', '# Head', '']],
+		[['Para', '', '> q1', '> q2', ''], 0, 1, ['> q1', '> q2', '', 'Para', '']],
+		[['Para', '', '> q1', '> q2', ''], 3, -1, ['> q1', '> q2', '', 'Para', '']],
+		[['Para', '', '> [!note] C', '> body', ''], 0, 1,
+			['> [!note] C', '> body', '', 'Para', '']],
+		[['Para', '', '> [!note] C', '> body', ''], 3, -1,
+			['> [!note] C', '> body', '', 'Para', '']],
+		[['Para', '', '```js', 'x', '```', ''], 0, 1,
+			['```js', 'x', '```', '', 'Para', '']],
+		[['Para', '', '| a | b |', '| - | - |', '| 1 | 2 |', ''], 0, 1,
+			['| a | b |', '| - | - |', '| 1 | 2 |', '', 'Para', '']],
+		[['Para', '', '| a | b |', '| - | - |', '| 1 | 2 |', ''], 4, -1,
+			['| a | b |', '| - | - |', '| 1 | 2 |', '', 'Para', '']],
+		[['Para', '', '$$', 'x^2', '$$', ''], 0, 1,
+			['$$', 'x^2', '$$', '', 'Para', '']],
+		[['Para', '', '![[pic.png]]', ''], 0, 1,
+			['![[pic.png]]', '', 'Para', '']],
+		[['Para', '', '![[Style Lab/01 Typography]]', ''], 0, 1,
+			['![[Style Lab/01 Typography]]', '', 'Para', '']],
+		[['- a', '- b', ''], 0, 1, ['- b', '- a', '']],
+		[['- [ ] a', '- [ ] b', ''], 0, 1, ['- [ ] b', '- [ ] a', '']],
+		[['1. a', '2. b', ''], 0, 1, ['1. b', '2. a', '']],
+	];
+	for (const [lines, lineIndex, dir, expected] of cases) {
+		assert.deepEqual(moveBlockStep(lines, lineIndex, dir), expected,
+			`move ${dir} at line ${lineIndex} of ${JSON.stringify(lines)}`);
+	}
+	assert.equal(moveBlockStep(['# Head', '', 'Para', ''], 0, -1), null);
+	assert.equal(moveBlockStep(['# Head', '', 'Para', ''], 2, 1), null);
+});
+
+test('minimalTextEdit: applying the edit always yields the new text', () => {
+	const apply = (oldText, newText) => {
+		const edit = minimalTextEdit(oldText, newText);
+		if (!edit) return oldText;
+		return oldText.slice(0, edit.from) + edit.insert
+			+ oldText.slice(edit.to);
+	};
+	assert.equal(minimalTextEdit('same', 'same'), null);
+	// Menu move that inserts a blank line: new text is one line longer.
+	// Index-aligning old/new lines truncated the tail here (P0).
+	for (const [lines, lineIndex, dir] of [
+		[['para line', '# Head', 'para2'], 1, 1],
+		[['Para', '- a', '- b'], 0, 1],
+		[['# Head', 'Para', '> quote'], 0, 1],
+		[['Para', '| a | b |', '| - | - |', '| 1 | 2 |'], 0, 1],
+		[['Para', '---', 'Tail'], 0, 1],
+		[['- a', '- b', 'Para'], 2, -1],
+	]) {
+		const moved = moveBlockStep(lines, lineIndex, dir);
+		assert.ok(moved, `move ${dir} at ${lineIndex}`);
+		assert.equal(
+			apply(lines.join('\n'), moved.join('\n')), moved.join('\n'),
+			`edit for ${JSON.stringify(lines)}`,
+		);
+	}
+	// Line count shrinking, pure insert/delete, surrogate pairs.
+	assert.equal(apply('a\n\nb', 'a\nb'), 'a\nb');
+	assert.equal(apply('abc', 'aXbc'), 'aXbc');
+	assert.equal(apply('aXbc', 'abc'), 'abc');
+	assert.equal(apply('🚀 launch', '🚀🚀 launch'), '🚀🚀 launch');
+	assert.equal(apply('x🚀y', 'x🚀🚀y'), 'x🚀🚀y');
+	assert.equal(apply('', 'new'), 'new');
+	assert.equal(apply('old', ''), '');
+});
+
+test('setext headings are one block, not paragraph plus divider', () => {
+	for (const underline of ['---', '===']) {
+		const lines = ['Title', underline, '', 'Para', ''];
+		assert.deepEqual(blockRange(lines, 0), [0, 1]);
+		assert.deepEqual(blockRange(lines, 1), [0, 1]);
+		assert.deepEqual(
+			buildDragBlocks(lines).map((b) => [b.start, b.end]),
+			[[0, 1], [3, 3]],
+		);
+		assert.deepEqual(moveBlockStep(lines, 0, 1),
+			['Para', '', 'Title', underline, '']);
+		assert.equal(headingAnchorText(['Title', underline]), 'Title');
+		assert.equal(blockIdOnOwnLine(['Title', underline]), true);
+	}
+	// A divider after a blank line stays a divider.
+	assert.deepEqual(blockRange(['Para', '', '---', '', 'Tail'], 2), [2, 2]);
+	// Indented code plus a divider is code plus divider, not a heading.
+	assert.deepEqual(blockRange(['    code', '---', '', 'Para'], 0), [0, 0]);
+	assert.deepEqual(blockRange(['    code', '---', '', 'Para'], 1), [1, 1]);
+	assert.deepEqual(
+		buildDragBlocks(['    code', '---', '', 'Para'])
+			.map((b) => [b.start, b.end]),
+		[[0, 0], [1, 1], [3, 3]],
+	);
+	assert.deepEqual(
+		buildDragBlocks(['Para', '', '---', '', 'Tail'])
+			.map((b) => [b.start, b.end]),
+		[[0, 0], [2, 2], [4, 4]],
+	);
+});
+
+test('heading anchor falls back when sanitised text is empty', () => {
+	assert.equal(headingAnchorText(['# Hello, World!']), 'Hello World');
+	assert.equal(headingAnchorText(['# !!!']), null);
+	assert.equal(headingAnchorText(['# ']), null);
+	assert.equal(headingAnchorText(['!!!', '---']), null);
+	assert.equal(headingAnchorText(['Just a paragraph']), null);
+	assert.equal(headingAnchorText(['Para', 'more para']), null);
+});
+
+test('block id goes on its own line for tables without a leading pipe', () => {
+	assert.equal(blockIdOnOwnLine(
+		['a | b', '--- | ---', '1 | 2']), true);
+	assert.equal(blockIdOnOwnLine(['a | b', '-|-', '1 | 2']), true);
+	assert.equal(blockIdOnOwnLine(['a | b', '-- | --', '1 | 2']), true);
+	assert.equal(blockIdOnOwnLine(
+		['| a | b |', '| --- | --- |', '| 1 | 2 |']), true);
+	assert.equal(blockIdOnOwnLine(['a | b', 'not a delimiter']), false);
+	assert.equal(blockIdOnOwnLine(['Plain paragraph']), false);
+	assert.equal(blockIdOnOwnLine(['- list item']), false);
+	assert.equal(blockIdOnOwnLine(['> quote']), true);
+});
+
+test('standalone block ids travel with their block and strip on copy', () => {
+	const lines = ['> [!note] C', '> body', '', '^abc123', '', 'Tail', ''];
+	const blocks = buildDragBlocks(lines);
+	assert.deepEqual(blocks.map((b) => [b.start, b.end]), [[0, 3], [5, 5]]);
+	assert.deepEqual(moveBlockTo(lines, blocks[0], blocks[1], 'after'), [
+		'Tail', '', '> [!note] C', '> body', '', '^abc123', '',
+	]);
+	assert.deepEqual(
+		buildDragBlocks(['| a | b |', '| - | - |', '| 1 | 2 |', '', '^tbl001', '']),
+		[{
+			start: 0, end: 4, indent: 0, indentText: '', isList: false,
+			parent: null, children: [],
+		}],
+	);
+	assert.equal(stripBlockId('Para ^abc123'), 'Para');
+	assert.equal(stripBlockId('> q\n> b\n\n^abc123'), '> q\n> b');
+	assert.equal(stripBlockId('Para'), 'Para');
+	assert.equal(stripBlockId('- item ^id-1'), '- item');
+});
+
+test('drag parsing: single-line math, rules, lazy lines, indented code', () => {
+	// single-line $$x^2$$ is not an unclosed fence
+	const mathList = ['- a', '  $$x^2$$', '- b', '', 'tail'];
+	assert.deepEqual(
+		buildDragBlocks(mathList).map((b) => [b.start, b.end, b.isList]),
+		[[0, 1, true], [2, 2, true], [4, 4, false]],
+	);
+	const mathTop = ['intro', '', '$$x^2$$', '', 'tail'];
+	assert.deepEqual(
+		buildDragBlocks(mathTop).map((b) => [b.start, b.end, b.isList]),
+		[[0, 0, false], [2, 2, false], [4, 4, false]],
+	);
+	// thematic break is not a list item and does not swallow the next line
+	assert.deepEqual(
+		buildDragBlocks(['* * *', 'next']).map((b) => [b.start, b.end, b.isList]),
+		[[0, 0, false], [1, 1, false]],
+	);
+	// nested list survives a lazy continuation line at its parent level
+	const lazy = buildDragBlocks(['- a', '  - a1', 'lazy line', '  - a2']);
+	assert.equal(lazy[0].end, 3);
+	assert.deepEqual(lazy[0].children, [1, 2]);
+	assert.equal(lazy[2].parent, 0);
+	// lazy continuation lines belong to a blockquote block
+	assert.deepEqual(
+		buildDragBlocks(['> a', '> b', 'lazy', 'text']).map((b) => [b.start, b.end]),
+		[[0, 3]],
+	);
+	// indented code block keeps its 4-space indent when moved
+	const code = ['para', '', '    code1', '    code2', '', 'end'];
+	const cb = buildDragBlocks(code);
+	assert.deepEqual(moveBlockTo(code, cb[1], cb[0], 'before'), [
+		'    code1', '    code2', '', 'para', '', 'end',
+	]);
+});
+
+test('moveBlockTo: only touched ordered lists renumber; tabs and self stay intact', () => {
+	// moving a paragraph leaves unrelated ordered lists (including custom starts) alone
+	const mixed = ['1. a', '2. b', '', 'para one', '', 'para two', '', '1. x', '2. y'];
+	const mb = buildDragBlocks(mixed);
+	const p1 = mb.findIndex((b) => b.start === 3);
+	const p2 = mb.findIndex((b) => b.start === 5);
+	assert.deepEqual(moveBlockTo(mixed, mb[p2], mb[p1], 'before'), [
+		'1. a', '2. b', '', 'para two', '', 'para one', '', '1. x', '2. y',
+	]);
+	const custom = ['para one', '', 'para two', '', '3. third', '4. fourth'];
+	const cb = buildDragBlocks(custom);
+	assert.deepEqual(moveBlockTo(custom, cb[1], cb[0], 'before'), [
+		'para two', '', 'para one', '', '3. third', '4. fourth',
+	]);
+	// swapping inside one ordered list does not touch a second list
+	const two = ['## A', '', '1. a', '2. b', '', '## B', '', '1. x', '2. y'];
+	const tb = buildDragBlocks(two);
+	const one = tb.findIndex((b) => b.start === 2);
+	const second = tb.findIndex((b) => b.start === 3);
+	assert.deepEqual(moveBlockTo(two, tb[second], tb[one], 'before'), [
+		'## A', '', '1. b', '2. a', '', '## B', '', '1. x', '2. y',
+	]);
+	// tab-indented subtree keeps its tabs after moving
+	const tabs = ['- a', '\t- a1', '\t\t- a2', '- b'];
+	const tb2 = buildDragBlocks(tabs);
+	const rootA = tb2.findIndex((b) => b.start === 0);
+	const rootB = tb2.findIndex((b) => b.start === 3);
+	assert.deepEqual(moveBlockTo(tabs, tb2[rootA], tb2[rootB], 'after', '\t'), [
+		'- b', '- a', '\t- a1', '\t\t- a2',
+	]);
+	// dropping a block on itself is a true no-op
+	assert.deepEqual(moveBlockTo(tabs, tb2[rootA], tb2[rootA], 'before', '\t'), tabs);
+	assert.deepEqual(moveBlockTo(tabs, tb2[rootA], tb2[rootA], 'after', '\t'), tabs);
 });

@@ -18,12 +18,12 @@ elegante e invisible posible, y nunca en tu camino.
 
 ### ✨ Que Jev elija tu emoji
 
-![Elige por mí sugiriendo candidatos de emoji en el selector de iconos](screenshots/listing/listing-auto-emoji.png)
+![Sugerencia inteligente sugiriendo candidatos de emoji en el selector de iconos](screenshots/listing/listing-auto-emoji.png)
 
 Elegir un icono es de esas pequeñas decisiones que siempre dejaba para
 después, así que ahora elige Jev. Jev es el modelo de decisión rápida de
 System One, y el plugin viene ajustado para él por defecto. Abre el icono
-de una página, toca **✨ Elige por mí** y lee la nota (cuánto, lo decides
+de una página, toca **Sugerencia inteligente** y lee la nota (cuánto, lo decides
 tú) para ofrecerte una lista corta y ordenada de un conjunto curado de
 unos 250 emojis. Tocas uno, pulsas Aplicar y listo. Si vuelven más
 candidatos, **Otras opciones** los pagina sin una segunda petición. Otros
@@ -38,23 +38,22 @@ modelos también sirven; mira el primer punto de abajo.
 
 ### 🎨 Genera la portada que quieras
 
-![El generador de portadas personalizadas con vista previa, estilos y paletas](screenshots/listing/listing-custom-cover.png)
+![El selector de portada: imágenes de tu bóveda y portadas auto-generadas](screenshots/listing/listing-custom-cover.png)
 
 No quería una carpeta de imágenes de portada que sincronizar y que se
-quedara vieja, así que las portadas se pueden generar. En la pestaña
-**Personalizar** del selector de portada tienes vista previa en vivo y
-controles completos: 12 estilos (colinas, olas, contorno, arco, cielo
-nocturno, puntos, cresta, manchas, degradado, rejilla, bauhaus, flujo),
-12 paletas o tus tres colores, una semilla con botón de aleatorio,
-deslizadores de densidad / ondulación / escala / desplazamiento, ratio y
-radio de esquinas, grano, viñeta y sol-o-luna, y un título y subtítulo
-opcionales con su fuente, posición, color, tamaño, espaciado, placa de
-fondo y sombra.
+quedara vieja, así que las portadas se pueden generar. El selector tiene
+dos lados: **Imágenes de tu bóveda** explora y busca las imágenes que ya
+tienes, y **Auto-generar** crea una al momento: sólido, degradado,
+mezclas de 2–3 colores y motivos generados, 35 estilos y 12 paletas.
+La vista previa es el banner 5:1 tal como quedará en la página, y
+puedes arrastrar dentro para mover el dibujo. Dos aleatorios: **Todo
+aleatorio** sortea entre todos los tipos y **Mismo tipo** se queda en el
+que estás mirando.
 
 Lo que se guarda es una sola línea de frontmatter:
-`cover: "notia-cover:style=hills;palette=warm;seed=…"`. El plugin la
+`cover: "notia-cover:style=hills;palette=warm"`. El plugin la
 vuelve a renderizar en local como SVG cada vez que se abre la página.
-Sin archivo de imagen, sin red, funciona sin conexión; la misma semilla
+Sin archivo de imagen, sin red, funciona sin conexión; la misma línea
 hace siempre la misma portada y se sincroniza como cualquier línea de
 texto. Una cosa antes: solo este plugin sabe dibujar esa línea, así que
 sin el plugin la portada no se muestra. Tu nota no se toca en ningún caso.
@@ -67,35 +66,38 @@ sin el plugin la portada no se muestra. Tu nota no se toca en ningún caso.
   nombres en inglés (el conjunto común también tiene palabras clave en
   chino); el resto aún no lo he localizado. Explorar por categorías
   y el botón de aleatorio funcionan igual en cualquier idioma.
-  La pestaña **Personalizar** genera una portada desde parámetros,
-  sin archivo de imagen. La portada se reposiciona arrastrando (Guardar/Cancelar) y la posición se guarda como `coverPosition`; el icono de página aparece en el árbol, marcadores, pestañas, listas de Bases, búsqueda y enlaces entrantes.
+  El selector de portada explora las imágenes de tu bóveda o
+  auto-genera una portada. La portada se reposiciona arrastrando (Guardar/Cancelar) y la posición se guarda como `coverPosition`; el icono de página aparece en el árbol, marcadores, pestañas, listas de Bases, búsqueda y enlaces entrantes.
 - Pastillas con color semántico para status/priority; el resto de
   listas usa la misma paleta con hash estable.
-- Asas de bloque: copiar, duplicar, mover arriba/abajo, convertir, eliminar. Todo con
-  deshacer normal. En móvil sigue al cursor.
+- Asas de bloque: arrastra el ⋮⋮ y el bloque entero se mueve contigo;
+  una lista anidada lleva su subárbol, las listas numeradas se
+  renumeran solas y Esc cancela a mitad de arrastre. Un clic abre el
+  menú: mover arriba/abajo, copiar contenido, copiar enlace de
+  bloque, duplicar, convertir, eliminar. Todo con deshacer normal.
+  Arrastrar es solo en escritorio; en móvil el asa sigue al cursor y
+  se mueve desde el menú.
 - Menú slash con alias en chino, japonés y pinyin (`/biaoti`, `/daiban`), sin interferir con el IME.
 - `+` en la barra lateral e iconos en el árbol.
 - La cinta y la barra de estado se ocultan y vuelven al tocar el
   borde o al recibir foco; las pestañas quedan visibles por defecto
-  y pueden ocultarse desde los ajustes (escritorio).
+  y pueden ocultarse desde los ajustes (escritorio). La barra lateral y la cinta flotantes quedan como una tarjeta tranquila pegada al borde de la ventana.
 
 ```yaml
 ---
-cover: gradient-dawn
+cover: "notia-cover:style=hills;palette=warm"
 icon: 🚀
 status: In progress
 priority: High
 ---
 ```
 
-Los tokens de portada (13 degradados como `gradient-dawn` y patrones tranquilos como `pattern-dots`, `pattern-grid`, `pattern-hills`) son texto plano en el frontmatter; desinstalar no deja daño.
-
 Todas las funciones activadas por defecto, cero configuración (salvo ocultar las pestañas); apagar un interruptor elimina todo lo que añadió. Sin
 telemetría, sin índice del almacén. Tu Markdown sigue plano.
 
 Privacidad: sin telemetría ni cuentas. Por defecto no hay peticiones de
 red; las únicas excepciones las controlas tú: cargar una imagen http(s)
-que pongas como portada/icono, y ✨ Emoji automático, desactivado por
+que pongas como portada/icono, y Sugerencia inteligente, desactivado por
 defecto (qué envía y adónde está todo en la lista de arriba). El botón
 **Probar conexión** de los ajustes envía un título de prueba sintético y
 tu clave al endpoint que configuraste, sin contenido de notas.

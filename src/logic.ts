@@ -284,29 +284,111 @@ export function isBlockBoundary(line: string): boolean {
 	return /^\s*(```|~~~|\$\$|\||>|---+\s*$|\*\*\*+\s*$)/.test(line);
 }
 
+/** Opening/closing fence marker. Single-line `$$x^2$$` is ordinary math
+ * content, not an opener that runs to EOF (Obsidian supports it). */
+function fenceMarker(line: string): '```' | '~~~' | '$$' | null {
+	const code = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+	if (code) return code.startsWith('`') ? '```' : '~~~';
+	const trimmed = line.trim();
+	if (trimmed === '$$') return '$$';
+	if (trimmed.startsWith('$$') && !trimmed.endsWith('$$')) return '$$';
+	return null;
+}
+
+/** Setext heading underline (`Title` over `===` / `---`). */
+const SETEXT_UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
+
+export function isSetextUnderline(line: string): boolean {
+	return SETEXT_UNDERLINE.test(line);
+}
+
 export function blockRange(lines: readonly string[], lineIndex: number): [number, number] {
 	const line = lines[lineIndex] ?? '';
 	if (!line.trim()) return [lineIndex, lineIndex];
 	// Inside a fenced code / math block: the whole fence is one block,
 	// never a slice of it (deleting half a fence corrupts the note).
-	const fence = /^\s*(```|~~~|\$\$)/.exec(line)?.[1];
+	const fence = fenceMarker(line);
 	if (fence || isInsideFence(lines, lineIndex)) {
 		return fenceRange(lines, lineIndex);
+	}
+	const joinable = (text: string): boolean => !!text.trim()
+		&& !SINGLE_LINE.test(text) && !isBlockBoundary(text)
+		&& !isSetextUnderline(text);
+	// Indented code is not paragraph text, so a divider under it
+	// stays a divider instead of becoming a setext underline.
+	const setextTitle = (text: string): boolean => joinable(text)
+		&& !/^(?: {4}|\t)/.test(text);
+	// A setext underline belongs to the paragraph above it: together
+	// they are one heading, not a paragraph plus a divider.
+	if (isSetextUnderline(line) && lineIndex > 0
+		&& setextTitle(lines[lineIndex - 1] ?? '')) {
+		let start = lineIndex - 1;
+		while (start > 0 && setextTitle(lines[start - 1] ?? '')) start--;
+		return [start, lineIndex];
 	}
 	if (SINGLE_LINE.test(line) || isBlockBoundary(line)) return [lineIndex, lineIndex];
 	let start = lineIndex;
 	let end = lineIndex;
-	const joinable = (text: string): boolean => !!text.trim()
-		&& !SINGLE_LINE.test(text) && !isBlockBoundary(text);
 	while (start > 0 && joinable(lines[start - 1] ?? '')) start--;
 	while (end < lines.length - 1 && joinable(lines[end + 1] ?? '')) end++;
+	if (end < lines.length - 1 && isSetextUnderline(lines[end + 1] ?? '')
+		&& setextTitle(lines[start] ?? '')) end++;
 	return [start, end];
+}
+
+/**
+ * Heading anchor text for a block (ATX `# Title` or setext), sanitised
+ * for a `#subpath`, or null when the block is not a heading or the
+ * sanitised text is empty (callers fall back to a block id).
+ */
+export function headingAnchorText(blockLines: readonly string[]): string | null {
+	const first = blockLines[0] ?? '';
+	let raw: string | null = null;
+	const atx = /^ {0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/.exec(first);
+	if (atx && blockLines.length === 1) {
+		raw = atx[1] ?? '';
+	} else if (blockLines.length >= 2
+		&& isSetextUnderline(blockLines[blockLines.length - 1] ?? '')) {
+		raw = blockLines.slice(0, -1).join(' ');
+	}
+	if (raw === null) return null;
+	// Same illegal-character scrub the reference copy-block-link
+	// plugin applies before generating a heading link.
+	const anchor = raw
+		.replace(/[!"#$%&()*+,.:;<=>?@^`{|}~/[\]\\]/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+	return anchor || null;
+}
+
+/**
+ * Obsidian expects the block id on its own line after a blank line
+ * for quotes/callouts, code, tables, multi-line math, rules and
+ * setext headings; paragraphs, list items and embeds keep it inline.
+ */
+export function blockIdOnOwnLine(blockLines: readonly string[]): boolean {
+	const first = blockLines[0] ?? '';
+	const firstNonBlank = blockLines.find((line) => line.trim()) ?? '';
+	if (/^\s*>/.test(firstNonBlank)) return true;
+	if (/^\s*(```|~~~)/.test(firstNonBlank)) return true;
+	if (/^\s*\|/.test(firstNonBlank)) return true;
+	// GFM table without a leading pipe: header row plus delimiter row.
+	const delimiter = blockLines[1] ?? '';
+	if (first.includes('|')
+		&& /^\s*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?\s*$/
+			.test(delimiter)) return true;
+	if (/^\s*<!--/.test(firstNonBlank)) return true;
+	if (/^\s*\$\$/.test(firstNonBlank)) return true;
+	if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(first.trim())) return true;
+	if (blockLines.length >= 2
+		&& isSetextUnderline(blockLines[blockLines.length - 1] ?? '')) return true;
+	return false;
 }
 
 function isInsideFence(lines: readonly string[], lineIndex: number): boolean {
 	let open: string | null = null;
 	for (let i = 0; i < lineIndex; i++) {
-		const marker = /^\s*(```|~~~|\$\$)/.exec(lines[i] ?? '')?.[1];
+		const marker = fenceMarker(lines[i] ?? '');
 		if (!marker) continue;
 		if (open === null) open = marker;
 		else if (open === marker) open = null;
@@ -318,14 +400,20 @@ function fenceRange(lines: readonly string[], lineIndex: number): [number, numbe
 	let start = lineIndex;
 	let marker: string | null = null;
 	for (let i = lineIndex; i >= 0; i--) {
-		const found = /^\s*(```|~~~|\$\$)/.exec(lines[i] ?? '')?.[1];
+		const found = fenceMarker(lines[i] ?? '');
 		if (found) { start = i; marker = found; break; }
 	}
 	if (!marker) return [lineIndex, lineIndex];
 	for (let i = start + 1; i < lines.length; i++) {
-		if ((lines[i] ?? '').trimStart().startsWith(marker)) return [start, i];
+		const candidate = lines[i] ?? '';
+		if (marker === '$$') {
+			if (candidate.trim() === '$$') return [start, i];
+		} else if (fenceMarker(candidate) === marker) {
+			return [start, i];
+		}
 	}
-	return [start, lines.length - 1];
+	// Unclosed display math should not swallow the rest of the note.
+	return marker === '$$' ? [start, start] : [start, lines.length - 1];
 }
 
 /** Convert every non-blank line of a block (headings: first line only,
@@ -368,6 +456,661 @@ export function moveBlockLines(
 		...lines.slice(0, prevStart), ...block, '', ...neighbour,
 		...lines.slice(end + 1),
 	];
+}
+
+// ─── Block drag & drop (pure document model) ─────────────────────────
+
+export type DragWhere = 'before' | 'after' | 'inside';
+
+export interface DragBlockNode {
+	start: number;
+	end: number;
+	/** Indentation of the first line, in columns (tab stops of 4). */
+	indent: number;
+	indentText: string;
+	isList: boolean;
+	parent: number | null;
+	children: number[];
+}
+
+const LIST_LINE = /^([ \t]*)([-*+]|\d+[.)])(?:[ \t]+|$)/;
+const HR_LINE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
+
+function leadingIndent(text: string): { text: string; cols: number } {
+	const textIndent = /^[ \t]*/.exec(text)?.[0] ?? '';
+	let cols = 0;
+	for (const ch of textIndent) {
+		cols = ch === '\t' ? cols + 4 - (cols % 4) : cols + 1;
+	}
+	return { text: textIndent, cols };
+}
+
+function topLevelBlockEnd(lines: readonly string[], index: number): number {
+	const line = lines[index] ?? '';
+	if (HR_LINE.test(line)) return index;
+	if (/^\s*\|/.test(line)) {
+		let end = index;
+		while (end + 1 < lines.length && /^\s*\|/.test(lines[end + 1] ?? '')) end++;
+		return end;
+	}
+	if (/^\s*>/.test(line)) {
+		let end = index;
+		// Blockquotes/callouts accept lazy continuation lines until a
+		// blank or another top-level block starts.
+		while (end + 1 < lines.length) {
+			const next = lines[end + 1] ?? '';
+			if (!next.trim()) break;
+			if (/^\s*>/.test(next)) { end++; continue; }
+			if (isBlockBoundary(next) || LIST_LINE.test(next)
+				|| HR_LINE.test(next) || fenceMarker(next) !== null
+				|| /^\s*#{1,6}\s/.test(next)) break;
+			end++;
+		}
+		return end;
+	}
+	return blockRange(lines, index)[1];
+}
+
+/**
+ * Parse a markdown document into draggable blocks: top-level blocks
+ * (paragraph, heading, fence, table, quote/callout) plus nested list
+ * items. List items own their indented content and children, matching
+ * how Obsidian/Outliner move a whole item subtree.
+ */
+export function buildDragBlocks(lines: readonly string[]): DragBlockNode[] {
+	const blocks: DragBlockNode[] = [];
+	let index = 0;
+	// Skip YAML frontmatter: it is not an editor block.
+	if ((lines[0] ?? '').trim() === '---') {
+		for (let j = 1; j < lines.length; j++) {
+			if ((lines[j] ?? '').trim() === '---') { index = j + 1; break; }
+		}
+	}
+	const stack: number[] = [];
+	let blankSince = false;
+	const extendStack = (line: number): void => {
+		for (const idx of stack) blocks[idx]!.end = line;
+	};
+	while (index < lines.length) {
+		const raw = lines[index] ?? '';
+		if (!raw.trim()) {
+			blankSince = true;
+			index++;
+			continue;
+		}
+		const indent = leadingIndent(raw);
+		const hr = HR_LINE.test(raw);
+		const listMatch = hr ? null : LIST_LINE.exec(raw);
+		const top = stack.length ? blocks[stack[stack.length - 1]!]! : null;
+		const insideList = !!top && indent.cols > top.indent;
+		const lazyAllowed = !listMatch && !blankSince && !hr
+			&& !isBlockBoundary(raw) && !/^\s*#{1,6}\s/.test(raw);
+		let lazyAncestor = -1;
+		if (lazyAllowed) {
+			for (let i = stack.length - 1; i >= 0; i--) {
+				if (blocks[stack[i]!]!.indent === indent.cols) {
+					lazyAncestor = i;
+					break;
+				}
+			}
+		}
+		if (listMatch) {
+			while (stack.length
+				&& blocks[stack[stack.length - 1]!]!.indent >= indent.cols) {
+				stack.pop();
+			}
+			const parent = stack.length ? stack[stack.length - 1]! : null;
+			const idx = blocks.length;
+			blocks.push({
+				start: index, end: index, indent: indent.cols,
+				indentText: indent.text, isList: true,
+				parent, children: [],
+			});
+			if (parent !== null) blocks[parent]!.children.push(idx);
+			for (const anc of stack) blocks[anc]!.end = index;
+			stack.push(idx);
+			blankSince = false;
+			index++;
+			continue;
+		}
+		if (lazyAncestor >= 0) {
+			stack.length = lazyAncestor + 1;
+			extendStack(index);
+			blankSince = false;
+			index++;
+			continue;
+		}
+		if (insideList) {
+			if (fenceMarker(raw) !== null) {
+				const end = blockRange(lines, index)[1];
+				extendStack(end);
+				index = end + 1;
+				blankSince = false;
+				continue;
+			}
+			extendStack(index);
+			blankSince = false;
+			index++;
+			continue;
+		}
+		stack.length = 0;
+		let end = topLevelBlockEnd(lines, index);
+		// A standalone block id after a blank line belongs to the block
+		// above it (Obsidian's syntax for quotes, callouts, tables,
+		// code and math). Keep it in the node so drag / move / delete
+		// carry the id along instead of stranding it at the old spot.
+		let idScan = end + 1;
+		let sawBlank = false;
+		while (idScan < lines.length && !(lines[idScan] ?? '').trim()) {
+			sawBlank = true;
+			idScan++;
+		}
+		if (sawBlank && idScan < lines.length
+			&& /^\^[A-Za-z0-9-]+$/.test((lines[idScan] ?? '').trim())) {
+			end = idScan;
+		}
+		blocks.push({
+			start: index, end, indent: indent.cols,
+			indentText: indent.text, isList: false,
+			parent: null, children: [],
+		});
+		blankSince = false;
+		index = end + 1;
+	}
+	return blocks;
+}
+
+/** Deepest draggable block containing `lineIndex` (0-based). */
+export function dragBlockAt(
+	blocks: readonly DragBlockNode[], lineIndex: number,
+): DragBlockNode | null {
+	let best: DragBlockNode | null = null;
+	for (const node of blocks) {
+		if (lineIndex < node.start || lineIndex > node.end) continue;
+		if (!best
+			|| (node.end - node.start) < (best.end - best.start)
+			|| (node.start > best.start
+				&& (node.end - node.start) === (best.end - best.start))) {
+			best = node;
+		}
+	}
+	return best;
+}
+
+function childIndent(indentText: string, indentUnit: string): string {
+	// A tab after spaces can add less than a full tab stop; use spaces
+	// when the parent already ends in spaces (same rule as Outliner).
+	return indentText.endsWith(' ')
+		? indentUnit.replace(/\t/g, '    ')
+		: indentUnit;
+}
+
+function stripIndentColumns(lead: string, cols: number): string {
+	let i = 0;
+	let col = 0;
+	while (i < lead.length && col < cols) {
+		if (lead[i] === '\t') {
+			const next = col + 4 - (col % 4);
+			if (next <= cols) { col = next; i++; }
+			else return ' '.repeat(next - cols) + lead.slice(i + 1);
+		} else {
+			col++;
+			i++;
+		}
+	}
+	return lead.slice(i);
+}
+
+function reindentLines(
+	sourceLines: readonly string[],
+	sourceIndentText: string,
+	sourceIndentCols: number,
+	newIndent: string,
+	isList: boolean,
+): string[] {
+	// Non-list blocks keep their exact whitespace (indented code blocks
+	// and code-fence bodies must not lose tabs/indentation).
+	if (!isList) return sourceLines.slice();
+	return sourceLines.map((line) => {
+		if (!line.trim()) return '';
+		const lead = /^[ \t]*/.exec(line)?.[0] ?? '';
+		let rest: string;
+		if (sourceIndentText && lead.startsWith(sourceIndentText)) {
+			rest = lead.slice(sourceIndentText.length);
+		} else {
+			rest = stripIndentColumns(lead, sourceIndentCols);
+		}
+		// A tab after spaces is ambiguous in Markdown lists; use spaces
+		// when the new parent already ends with spaces.
+		if (newIndent.endsWith(' ')) rest = rest.replace(/\t/g, '    ');
+		return newIndent + rest + line.slice(lead.length);
+	});
+}
+
+/**
+ * Move `source` to before/after/inside `target`. Returns the new line
+ * array (possibly equal to the input for a no-op), or null for an
+ * invalid/self-descendant move. Pure; the caller diffs old/new lines.
+ */
+export function moveBlockTo(
+	lines: readonly string[],
+	source: DragBlockNode,
+	target: DragBlockNode,
+	where: DragWhere,
+	indentUnit = '\t',
+): string[] | null {
+	if (source.start < 0 || source.end >= lines.length) return null;
+	if (target.start < 0 || target.end >= lines.length) return null;
+	const isSelf = target.start === source.start && target.end === source.end;
+	if (isSelf) return where === 'inside' ? null : lines.slice();
+	// Never drop into the source itself or one of its descendants.
+	if (target.start >= source.start && target.start <= source.end) return null;
+	if (where === 'inside' && (!target.isList || !source.isList)) return null;
+	if (!source.isList && target.indent > 0) return null;
+
+	const sourceLines = lines.slice(source.start, source.end + 1);
+	let newIndent: string;
+	if (source.isList) {
+		newIndent = where === 'inside'
+			? target.indentText + childIndent(target.indentText, indentUnit)
+			: target.indentText;
+	} else {
+		newIndent = '';
+	}
+	const moved = reindentLines(
+		sourceLines, source.indentText, source.indent, newIndent, source.isList,
+	);
+
+	const removed = new Array<boolean>(lines.length).fill(false);
+	for (let i = source.start; i <= source.end; i++) removed[i] = true;
+	const remaining = lines.filter((_, i) => !removed[i]);
+	const seam = source.start;
+	let extraRemoved = -1;
+	// Collapse a blank seam so moving leaves no double / stray blank.
+	if (seam === 0) {
+		if (remaining.length && !(remaining[0] ?? '').trim() && seam <= lines.length) {
+			const original = source.end + 1;
+			if (original < lines.length && !(lines[original] ?? '').trim()) {
+				remaining.shift();
+				extraRemoved = original;
+			}
+		}
+	} else if (seam >= remaining.length) {
+		const original = source.start - 1;
+		if (original >= 0 && !(lines[original] ?? '').trim()) {
+			remaining.pop();
+			extraRemoved = original;
+		}
+	} else if (!(remaining[seam - 1] ?? '').trim()
+		&& !(remaining[seam] ?? '').trim()) {
+		const original = source.end + 1;
+		if (original < lines.length && !(lines[original] ?? '').trim()) {
+			remaining.splice(seam, 1);
+			extraRemoved = original;
+		}
+	}
+	const mapPos = (p: number): number => {
+		let count = 0;
+		for (let i = 0; i < p; i++) {
+			if (!removed[i] && i !== extraRemoved) count++;
+		}
+		return count;
+	};
+	let insertPos = where === 'before' ? target.start : target.end + 1;
+	if (insertPos < 0) insertPos = 0;
+	if (insertPos > lines.length) insertPos = lines.length;
+	const at = mapPos(insertPos);
+	const seamBeforeInsert = mapPos(source.start);
+	const needsBlank = !source.isList || !target.isList;
+	// A loose list keeps one blank line between its items. Detect that
+	// from the gap next to the target (same-indent sibling after a blank
+	// line), so moving into / within a loose list preserves the spacing
+	// while tight lists stay tight.
+	let targetLoose = false;
+	if (source.isList && target.isList && where !== 'inside') {
+		const gapHasSibling = (from: number, step: 1 | -1): boolean => {
+			let i = from;
+			if (i < 0 || i >= lines.length) return false;
+			if ((lines[i] ?? '').trim()) return false;
+			while (i >= 0 && i < lines.length && !(lines[i] ?? '').trim()) {
+				i += step;
+			}
+			if (i < 0 || i >= lines.length) return false;
+			const text = lines[i] ?? '';
+			const match = LIST_LINE.exec(text);
+			return !!match && leadingIndent(text).cols === target.indent
+				&& /^\s*\d+[.)](?:[ \t]|$)/.test(text)
+					=== /^\s*\d+[.)](?:[ \t]|$)/.test(lines[target.start] ?? '');
+		};
+		targetLoose = gapHasSibling(target.end + 1, 1)
+			|| gapHasSibling(target.start - 1, -1);
+	}
+	const block = moved.slice();
+	if (needsBlank) {
+		const beforeLine = remaining[at - 1];
+		const afterLine = remaining[at];
+		if (beforeLine !== undefined && beforeLine.trim() !== '') block.unshift('');
+		if (afterLine !== undefined && afterLine.trim() !== '') block.push('');
+	} else if (targetLoose) {
+		const beforeLine = remaining[at - 1];
+		const afterLine = remaining[at];
+		if (beforeLine !== undefined && beforeLine.trim() !== '') block.unshift('');
+		if (afterLine !== undefined && afterLine.trim() !== '') block.push('');
+	}
+	remaining.splice(at, 0, ...block);
+	const leadingBlank = block[0] === '' ? 1 : 0;
+	const movedStart = at + leadingBlank;
+	const movedEnd = movedStart + moved.length - 1;
+	const seamFinal = seamBeforeInsert + (at <= seamBeforeInsert ? block.length : 0);
+	const sourceKind: 'ordered' | 'unordered' | 'block' = !source.isList
+		? 'block'
+		: /^[ \t]*\d+[.)](?:[ \t]|$)/.test(lines[source.start] ?? '')
+			? 'ordered' : 'unordered';
+	renumberAffectedLists(remaining, sourceKind, movedStart, movedEnd, seamFinal);
+	return remaining;
+}
+
+/** Renumber ordered-list siblings only in the sibling groups touched by
+ * this move: the group the moved block landed in and the groups next to
+ * the gap the source left behind. A run stops at a non-list block and
+ * at a change of list kind (ordered ↔ bullet/task), so moving task
+ * items never renumbers an unrelated ordered list and custom starts
+ * stay untouched elsewhere. */
+function renumberAffectedLists(
+	lines: string[],
+	sourceKind: 'ordered' | 'unordered' | 'block',
+	movedStart: number,
+	movedEnd: number,
+	seam: number,
+): void {
+	const blocks = buildDragBlocks(lines);
+	if (!blocks.length) return;
+	const isOrderedLine = (line: string): boolean =>
+		/^[ \t]*\d+[.)](?:[ \t]|$)/.test(line);
+	interface Run { ordered: boolean; nodes: number[] }
+	const runs: Run[] = [];
+	const runOf = new Map<number, number>();
+	const addRuns = (indices: readonly number[]): void => {
+		let nodes: number[] = [];
+		let ordered: boolean | null = null;
+		const flush = (): void => {
+			if (!nodes.length) return;
+			const id = runs.length;
+			runs.push({ ordered: ordered === true, nodes });
+			for (const idx of nodes) runOf.set(idx, id);
+		};
+		for (const idx of indices) {
+			const node = blocks[idx]!;
+			const kind = isOrderedLine(lines[node.start] ?? '');
+			if (ordered !== null && kind !== ordered) {
+				flush();
+				nodes = [];
+			}
+			ordered = kind;
+			nodes.push(idx);
+		}
+		flush();
+	};
+	// Root runs: a non-list block ends the run.
+	let root: number[] = [];
+	for (let idx = 0; idx < blocks.length; idx++) {
+		const node = blocks[idx]!;
+		if (node.parent !== null) continue;
+		if (!node.isList) {
+			if (root.length) { addRuns(root); root = []; }
+			continue;
+		}
+		root.push(idx);
+	}
+	if (root.length) addRuns(root);
+	// Nested runs: each parent's children in order.
+	const seenParents = new Set<number>();
+	for (const node of blocks) {
+		if (node.parent === null || seenParents.has(node.parent)) continue;
+		seenParents.add(node.parent);
+		addRuns(blocks[node.parent]!.children);
+	}
+
+	const affected = new Set<number>();
+	const addRun = (idx: number | null | undefined): boolean => {
+		if (idx == null || idx < 0) return false;
+		const rid = runOf.get(idx);
+		if (rid === undefined) return false;
+		affected.add(rid);
+		return runs[rid]!.ordered;
+	};
+	const nodeOrdered = (idx: number): boolean => {
+		const rid = runOf.get(idx);
+		return rid !== undefined && runs[rid]!.ordered;
+	};
+	// Root blocks in document order (preorder skips nested items).
+	const rootOrder: number[] = [];
+	for (let idx = 0; idx < blocks.length; idx++) {
+		if (blocks[idx]!.parent === null) rootOrder.push(idx);
+	}
+	const neighboursOf = (idx: number): [number | null, number | null] => {
+		const node = blocks[idx]!;
+		if (node.parent !== null) {
+			const siblings = blocks[node.parent]!.children;
+			const pos = siblings.indexOf(idx);
+			return [siblings[pos - 1] ?? null, siblings[pos + 1] ?? null];
+		}
+		const pos = rootOrder.indexOf(idx);
+		return [rootOrder[pos - 1] ?? null, rootOrder[pos + 1] ?? null];
+	};
+	const addIfSplit = (prev: number | null, next: number | null): void => {
+		const pOrdered = prev !== null && nodeOrdered(prev);
+		const nOrdered = next !== null && nodeOrdered(next);
+		if (pOrdered && nOrdered) {
+			addRun(prev);
+			addRun(next);
+		}
+	};
+
+	// 1) The moved block(s).
+	let movedRoot: number | null = null;
+	for (let idx = 0; idx < blocks.length; idx++) {
+		const node = blocks[idx]!;
+		if (!node.isList) continue;
+		if (node.start < movedStart || node.start > movedEnd) continue;
+		const parent = node.parent !== null ? blocks[node.parent]! : null;
+		const insideParent = !!parent && parent.start >= movedStart
+			&& parent.end <= movedEnd;
+		if (!insideParent) { movedRoot = idx; break; }
+	}
+	if (movedRoot !== null) {
+		const ordered = addRun(movedRoot);
+		// An unordered item dropped between two ordered runs splits
+		// the run it was inserted into; both sides restart at 1.
+		if (!ordered) {
+			const [prev, next] = neighboursOf(movedRoot);
+			addIfSplit(prev, next);
+		}
+	} else {
+		// A non-list block landed here: ordered runs on both sides were
+		// split apart by it.
+		const touched = rootOrder.find((idx) => {
+			const node = blocks[idx]!;
+			return node.start >= movedStart && node.end <= movedEnd;
+		});
+		if (touched !== undefined) {
+			const [prev, next] = neighboursOf(touched);
+			addIfSplit(prev, next);
+		}
+	}
+
+	// 2) The gap the source left behind.
+	const nearestNonBlank = (from: number, step: 1 | -1): number => {
+		let i = Math.min(Math.max(from, 0), lines.length - 1);
+		if (step === 1 && from >= lines.length) i = lines.length - 1;
+		while (i >= 0 && i < lines.length) {
+			if ((lines[i] ?? '').trim()) return i;
+			i += step;
+		}
+		return -1;
+	};
+	const nodeAtLine = (lineIdx: number): number | null => {
+		let best = -1;
+		for (let idx = 0; idx < blocks.length; idx++) {
+			const node = blocks[idx]!;
+			if (!node.isList || node.start > lineIdx || node.end < lineIdx) continue;
+			if (best < 0 || node.indent > blocks[best]!.indent) best = idx;
+		}
+		if (best < 0) return null;
+		const node = blocks[best]!;
+		// The line before the gap can be the parent whose first child
+		// was removed: target the child run around the seam, not the
+		// parent's unrelated sibling run.
+		if (node.start === lineIdx && node.children.length
+			&& lineIdx < seam && node.end >= seam) {
+			const before = [...node.children].reverse()
+				.find((c) => blocks[c]!.start < seam);
+			const after = node.children.find((c) => blocks[c]!.start >= seam);
+			return after ?? before ?? best;
+		}
+		return best;
+	};
+	const beforeNode = seam > 0
+		? nodeAtLine(nearestNonBlank(seam - 1, -1)) : null;
+	const afterNode = seam < lines.length
+		? nodeAtLine(nearestNonBlank(seam, 1)) : null;
+	if (sourceKind === 'ordered') {
+		// Removing an ordered item shrinks / closes its ordered run.
+		addRun(beforeNode);
+		addRun(afterNode);
+	} else {
+		// Removing an unordered / non-list item only matters when it
+		// was separating two ordered runs: they now merge.
+		addIfSplit(beforeNode, afterNode);
+	}
+
+	for (const rid of affected) {
+		const run = runs[rid]!;
+		if (!run.ordered) continue;
+		let next = 1;
+		for (const idx of run.nodes) {
+			const node = blocks[idx]!;
+			const line = lines[node.start] ?? '';
+			const match = /^([ \t]*)(\d+)([.)])(?=[ \t]|$)/.exec(line);
+			if (!match) continue;
+			const head = match[1] ?? '';
+			const digits = match[2] ?? '';
+			const replacement = String(next++);
+			if (replacement !== digits) {
+				lines[node.start] = head + replacement
+					+ line.slice(head.length + digits.length);
+			}
+		}
+	}
+}
+
+/** Remove a trailing block-id marker (inline ` ^id` or a standalone
+ * `^id` line after a blank line) from copied block content. */
+export function stripBlockId(text: string): string {
+	const lines = text.split('\n');
+	let last = lines.length - 1;
+	while (last > 0 && !(lines[last] ?? '').trim()
+		&& /^\^[A-Za-z0-9-]+\s*$/.test((lines[last - 1] ?? '').trim())) {
+		last--;
+	}
+	if (last >= 0 && /^\^[A-Za-z0-9-]+\s*$/.test((lines[last] ?? '').trim())) {
+		lines.length = last;
+		while (lines.length && !(lines[lines.length - 1] ?? '').trim()) lines.pop();
+		return lines.join('\n');
+	}
+	if (last >= 0) {
+		lines[last] = (lines[last] ?? '')
+			.replace(/[ \t]+\^[A-Za-z0-9-]+[ \t]*$/, '');
+	}
+	return lines.join('\n');
+}
+
+/**
+ * Move the block containing `lineIndex` one sibling step up or down.
+ * Uses the same block tree and reindent/blank/renumber rules as drag
+ * and drop, so headings, quotes, callouts, embeds, code, tables,
+ * math and nested list items all move as one unit. Returns null at
+ * the edge of the sibling group.
+ */
+export function moveBlockStep(
+	lines: readonly string[],
+	lineIndex: number,
+	direction: -1 | 1,
+	indentUnit = '\t',
+): string[] | null {
+	const blocks = buildDragBlocks(lines);
+	let nodeIdx = -1;
+	for (let i = 0; i < blocks.length; i++) {
+		const node = blocks[i]!;
+		if (lineIndex >= node.start && lineIndex <= node.end) {
+			if (nodeIdx < 0 || node.indent > blocks[nodeIdx]!.indent) nodeIdx = i;
+		}
+	}
+	if (nodeIdx < 0) return null;
+	const node = blocks[nodeIdx]!;
+	let neighborIdx: number | null = null;
+	if (node.isList && node.parent !== null) {
+		const siblings = blocks[node.parent]!.children;
+		const pos = siblings.indexOf(nodeIdx);
+		neighborIdx = siblings[pos + direction] ?? null;
+	} else {
+		const rootOrder: number[] = [];
+		for (let i = 0; i < blocks.length; i++) {
+			if (blocks[i]!.parent === null) rootOrder.push(i);
+		}
+		const pos = rootOrder.indexOf(nodeIdx);
+		neighborIdx = rootOrder[pos + direction] ?? null;
+	}
+	if (neighborIdx === null) return null;
+	const neighbor = blocks[neighborIdx]!;
+	const moved = moveBlockTo(
+		lines, node, neighbor, direction === -1 ? 'before' : 'after', indentUnit,
+	);
+	if (!moved) return null;
+	return moved.join('\n') === lines.join('\n') ? null : moved;
+}
+
+export interface TextEdit {
+	from: number;
+	to: number;
+	insert: string;
+}
+
+/**
+ * Smallest single edit turning `oldText` into `newText` (common
+ * prefix/suffix trimmed), or null when they are identical. Applying
+ * the edit to `oldText` always yields exactly `newText`, including
+ * when the line count changes — callers must diff whole texts, never
+ * align old/new lines by index (a move that inserts a blank line
+ * would truncate the tail).
+ */
+export function minimalTextEdit(
+	oldText: string, newText: string,
+): TextEdit | null {
+	if (oldText === newText) return null;
+	let start = 0;
+	const minLen = Math.min(oldText.length, newText.length);
+	while (start < minLen
+		&& oldText.charCodeAt(start) === newText.charCodeAt(start)) start++;
+	let oldEnd = oldText.length;
+	let newEnd = newText.length;
+	while (oldEnd > start && newEnd > start
+		&& oldText.charCodeAt(oldEnd - 1) === newText.charCodeAt(newEnd - 1)) {
+		oldEnd--;
+		newEnd--;
+	}
+	// Never split a surrogate pair at either edge of the edit.
+	const isLow = (text: string, i: number): boolean => {
+		const code = text.charCodeAt(i);
+		return code >= 0xdc00 && code <= 0xdfff;
+	};
+	if (start > 0 && (isLow(oldText, start) || isLow(newText, start))) start--;
+	if ((oldEnd < oldText.length && isLow(oldText, oldEnd))
+		|| (newEnd < newText.length && isLow(newText, newEnd))) {
+		oldEnd++;
+		newEnd++;
+	}
+	return { from: start, to: oldEnd, insert: newText.slice(start, newEnd) };
 }
 
 // ─── Slash-menu trigger (pure, unit-tested) ──────────────────────────

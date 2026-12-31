@@ -20,11 +20,11 @@ elegant and invisible as I could make it, and never in your way.
 
 ### ✨ Let Jev pick your emoji
 
-![Pick for me suggesting emoji candidates in the icon picker](screenshots/listing/listing-auto-emoji.png)
+![Smart pick suggesting emoji candidates in the icon picker](screenshots/listing/listing-auto-emoji.png)
 
 Choosing an icon is the kind of small decision I kept putting off, so Jev
 picks instead. Jev is System One's fast decision model, and the plugin is
-tuned for it by default. Open a page's icon, tap **✨ Pick for me**, and
+tuned for it by default. Open a page's icon, tap **Smart pick**, and
 it reads the note (how much is up to you) and offers a short ranked list
 from a curated set of about 250 emoji. Tap one, hit Apply, done. If more
 candidates came back, **Other options** pages through them without a
@@ -39,22 +39,21 @@ second request. Other models work too; see the first bullet below.
 
 ### 🎨 Generate the cover you want
 
-![The Custom cover generator with live preview, styles and palettes](screenshots/listing/listing-custom-cover.png)
+![The cover picker: vault images and auto-generated covers](screenshots/listing/listing-custom-cover.png)
 
 I didn't want a folder of cover images to sync and go stale, so covers
-can be generated instead. In the cover picker's **Custom** tab you get a
-live preview and a full set of controls: 12 styles (hills, waves, contour, arch,
-night sky, dots, ridge, blobs, gradient, grid, bauhaus, flow), 12
-palettes or your own three colours, a seed with a shuffle button,
-density / undulation / scale / shift sliders, ratio and corner radius,
-grain, vignette and sun-or-moon toggles, and an optional title and
-subtitle with their own font, position, colour, size, spacing, backing
-plate and shadow.
+can be generated instead. The picker has two sides: **Vault images**
+browses and searches the images already in your vault, and
+**Auto-generate** makes one on the spot — solid, gradient, 2–3 colour
+mixes and generated motifs, 35 styles across 12 palettes. The preview
+is the 5:1 banner exactly as it will sit on the page, and you can drag
+inside it to shift the artwork. Two flavours of random: **Random all**
+draws from every type, **Same type** stays in the one you're looking at.
 
 What gets saved is one line of frontmatter:
-`cover: "notia-cover:style=hills;palette=warm;seed=…"`. The plugin
+`cover: "notia-cover:style=hills;palette=warm"`. The plugin
 re-renders it locally as SVG every time the page opens. No image file,
-no network, works offline; the same seed always makes the same cover,
+no network, works offline; the same line always makes the same cover,
 and it syncs like any other line of text. One thing to know: only this
 plugin knows how to draw that line, so without the plugin the cover
 doesn't render. Your note itself is untouched either way.
@@ -66,12 +65,11 @@ doesn't render. Your note itself is untouched either way.
   none and **Change** on hover when it has. Reads Banners (`banner:`)
   and Pretty Properties keys too; writes only `cover`/`icon`. The
   picker offers the full system emoji set with categories, search
-  and a shuffle button, 19 built-in gradient/pattern covers, images
-  already in your vault, and a live preview. One limitation: emoji search matches English names (the common set also has
+  and a shuffle button; the cover picker browses the images already
+  in your vault or auto-generates a cover, with a live preview. One limitation: emoji search matches English names (the common set also has
   Chinese keywords) — I haven't localized the rest yet. Browsing by
-  category and the shuffle button work the same everywhere. The
-  **Custom** tab generates a cover from parameters instead of an
-  image file — see the featured section above. Commands to set,
+  category and the shuffle button work the same everywhere.
+  Commands to set,
   remove, and pick a random cover. **Reposition** (hover the cover)
   enters a drag mode with Save / Cancel, like Notion — the cover
   never moves by accident; the position is stored as
@@ -85,10 +83,14 @@ doesn't render. Your note itself is untouched either way.
   the moment a value changes. Tags, aliases, lists and links each
   have their own shape.
 - **Block handles** — hover a block in Live Preview for the ⋮⋮
-  handle: copy, duplicate, move
-  up/down, turn into heading/to-do/quote/list, delete. Every edit is
-  a normal editor transaction, so undo just works. On mobile the
-  handle follows your caret with 44px touch targets.
+  handle. Drag it and the whole block moves with you: a nested list
+  carries its subtree, ordered lists renumber themselves, and Esc
+  cancels mid-drag. Click instead for the menu — move up/down, copy
+  content, copy block link, duplicate, turn into
+  heading/to-do/quote/list, delete. Every edit is a normal editor
+  transaction, so undo just works. Dragging is desktop-only; on
+  mobile the handle follows your caret with 44px touch targets and
+  the menu's move up/down does the carrying.
 - **Block slash menu** — `/` at the start of a line inserts blocks,
   with Chinese, Japanese and pinyin aliases (`/标题`, `/biaoti`,
   `/待办`, `/daiban`, `/見出し`). It stays out of mid-sentence text,
@@ -103,20 +105,16 @@ doesn't render. Your note itself is untouched either way.
   there). The tab bar stays put by default (your tabs are context),
   but it can auto-hide too if you switch it on. On first enable the
   hiding bars peek for a moment and a notice explains the gesture, so
-  nothing just vanishes. Desktop only; each bar has its own switch.
+  nothing just vanishes. Desktop only; each bar has its own switch. The floating sidebar and ribbon sit as one quiet card against the window edge, out of the way until you reach for them.
 
 ```yaml
 ---
-cover: gradient-dawn
+cover: "notia-cover:style=hills;palette=warm"
 icon: 🚀
 status: In progress
 priority: High
 ---
 ```
-
-Cover preset tokens (13 gradients like `gradient-dawn`, plus quiet
-patterns like `pattern-dots`, `pattern-grid`, `pattern-hills`) are plain
-frontmatter text; uninstall and they are harmless.
 
 Everything above is on by default and zero-config (tab-bar auto-hide aside). One opt-in extra needs the Notia theme: page font (default / serif / mono). Every switch is in the
 plugin settings, following your app language (10 languages), and
@@ -128,9 +126,9 @@ No telemetry, no vault index, no accounts. The plugin itself makes
 no network requests — with one exception you control: if you set a
 cover or icon to an `http(s)://` image URL, Obsidian loads that image
 from that host when the page renders, like any remote image in a
-note. Vault images and gradient covers never touch the network.
+note. Vault images and generated covers never touch the network.
 
-The other exception is ✨ Auto-pick emoji, off by default; what it sends
+The other exception is Smart pick, off by default; what it sends
 and where is spelled out in the list above. The **Test connection**
 button in settings sends a synthetic test title and your key to the
 endpoint you configured, no note content.

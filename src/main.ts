@@ -15,25 +15,33 @@ import {
 } from './i18n';
 import type { SupportedLanguage, TranslationKey } from './i18n';
 import {
-	blockRange, convertBlockLines, COVER_GRADIENTS, COVER_KEYS, ICON_KEYS,
-	isInFencedBlock, isSelectKey, isSystemKey, moveBlockLines, parseCoverValue,
+	blockIdOnOwnLine, blockRange, buildDragBlocks, convertBlockLines,
+	COVER_GRADIENTS, COVER_KEYS,
+	dragBlockAt, ICON_KEYS,
+	isInFencedBlock, isSelectKey, isSystemKey, minimalTextEdit, moveBlockStep,
+	parseCoverValue,
+	stripBlockId,
 	parseIconValue, pickField, pillColorForValue,
 	PILL_COLORS, slashTrigger, tagColorForName,
 	isEmptyPropertyValue, COVER_POSITION_KEYS, parseCoverPosition,
 	coverPositionAfterDrag,
-	fileTypeIconName, parseHexColor, rgbCss, mixRgb, gradientMainColor,
-	dominantColor,
+	fileTypeIconName, headingAnchorText,
 } from './logic';
-import type { BlockKind, Rgb } from './logic';
+import type { BlockKind } from './logic';
 import { EMOJI_GROUPS } from './emoji-data';
+import { BlockDragController, blockDragDecorations } from './block-drag';
 import {
-	COVER_PALETTES, COVER_STYLES, DEFAULT_COVER_PARAMS, coverSvgDataUri,
-	resolvePalette, serializeGeneratedCover,
+	COVER_GRADIENT_STYLES, COVER_MIX_STYLES, COVER_NEW_GENERATED_STYLES,
+	COVER_PALETTES, COVER_SOLID_STYLES, DEFAULT_COVER_PARAMS,
+	LEGACY_COVER_STYLES, coverStyleFamily, coverStyleHasOrb,
+	coverSvgDataUri, coverSwatchDataUri, serializeGeneratedCover,
 } from './cover-gen';
 import type {
-	CoverFont, CoverGenParams, CoverRatio, CoverStyle, CoverTitleColor,
-	CoverTitlePos,
+	CoverGenParams, CoverPalette, CoverStyle, CoverStyleFamily,
 } from './cover-gen';
+import {
+	COVER_SOLID_COLORS, coverMixColors, coverPaletteRamp,
+} from './cover-extra';
 import {
 	buildNoteState, buildOpenAiBody, buildSystemOneBody,
 	classifyHttpStatus, endpointFor, parseOpenAiResponse,
@@ -44,6 +52,15 @@ import type {
 } from './auto-emoji';
 
 type PageFont = 'default' | 'serif' | 'mono';
+
+interface BlockSnapshot {
+	text: string;
+	from: number;
+	to: number;
+	/** Zero-based inclusive document line indexes. */
+	startLine: number;
+	endLine: number;
+}
 
 interface NotiaSettings {
 	autoHideRibbon: boolean;
@@ -127,12 +144,9 @@ export default class NotiaPlugin extends Plugin {
 	private gutterView: EditorView | null = null;
 	private gutterLine = -1;
 	private gutterText = '';
+	private blockDrag: BlockDragController | null = null;
 	private revealTimers: Partial<Record<ChromeBar, number>> = {};
 	private coverObserver: ResizeObserver | null = null;
-	/** Cover main colours by source, for the top-of-page tint.
-	 * Null caches a failure (CORS-tainted remote image, broken
-	 * file) so a bad cover is sampled once, not per refresh. */
-	private coverColorCache = new Map<string, Rgb | null>();
 	private coverObserved = new WeakSet<HTMLElement>();
 	private rectCache = new WeakMap<Element, { rect: DOMRect; at: number }>();
 	private basenameCache: Map<string, TFile[]> | null = null;
@@ -152,7 +166,13 @@ export default class NotiaPlugin extends Plugin {
 		this.registerChromeHover();
 		this.registerDomObserver();
 		this.registerEditorSuggest(new BlockSlashSuggest(this.app, this));
+		this.blockDrag = new BlockDragController({
+			indentUnit: () => this.indentUnitChars(),
+			onStale: () => new Notice(this.t('blockChanged')),
+			onDrop: () => this.hideGutter(),
+		});
 		this.registerEditorExtension([
+			...blockDragDecorations,
 			this.blockGutterExtension(),
 			this.emptyPlaceholderExtension(),
 		]);
@@ -384,9 +404,9 @@ export default class NotiaPlugin extends Plugin {
 		}
 		this.coverObserver?.disconnect();
 		this.coverObserver = null;
-		document.querySelectorAll<HTMLElement>('.notia-cover-tint')
-			.forEach((el) => this.clearCoverTint(el));
 		this.setBodyVar('--notia-tabbar-h', null);
+		this.blockDrag?.destroy();
+		this.blockDrag = null;
 		this.gutterEl?.remove();
 		this.gutterEl = null;
 		const body = document.body;
@@ -515,6 +535,8 @@ export default class NotiaPlugin extends Plugin {
 		).forEach((el) => el.remove());
 		document.querySelectorAll('.notia-tree-row')
 			.forEach((el) => el.removeClass('notia-tree-row'));
+		document.querySelectorAll('.notia-has-cover')
+			.forEach((el) => el.removeClass('notia-has-cover'));
 		document.querySelectorAll<HTMLElement>('.notia-bases-cover')
 			.forEach((cover) => {
 				cover.removeClass('notia-bases-cover');
@@ -1849,9 +1871,9 @@ export default class NotiaPlugin extends Plugin {
 		if (contentEl.closest('.canvas-node')) return;
 		const file = view.file;
 		if (!file || (!this.settings.pageCover && !this.settings.pageIcon)) {
+			contentEl.removeClass('notia-has-cover');
 			contentEl.querySelectorAll('.notia-page-header')
 				.forEach((el) => el.remove());
-			this.clearCoverTint(contentEl);
 			return;
 		}
 		const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
@@ -1874,12 +1896,6 @@ export default class NotiaPlugin extends Plugin {
 		const hasIcon = this.settings.pageIcon
 			&& (icon.kind === 'text' || !!iconSrc);
 		const coverPosition = parseCoverPosition(frontmatter);
-		this.applyCoverTint(contentEl, hasCover
-			? {
-				coverSrc, coverGradient, coverGenerated, coverPosition,
-				coverFile: cover.kind === 'vault'
-					? this.resolveImageFile(cover, file) : null,
-			} : null);
 		const noTitle = (this.app.vault as unknown as {
 			getConfig?: (key: string) => unknown;
 		}).getConfig?.('showInlineTitle') === false;
@@ -1892,11 +1908,12 @@ export default class NotiaPlugin extends Plugin {
 		).filter((title) => title.parentElement
 			&& !title.closest('.markdown-embed, .canvas-node'));
 		if (!titles.length) {
+			contentEl.removeClass('notia-has-cover');
 			contentEl.querySelectorAll('.notia-page-header')
 				.forEach((el) => el.remove());
-			this.clearCoverTint(contentEl);
 			return;
 		}
+		contentEl.toggleClass('notia-has-cover', hasCover);
 		for (const title of titles) {
 			this.refreshTitleHeader(title, {
 				file, contentEl, signature, hasCover, hasIcon, noTitle,
@@ -1968,8 +1985,10 @@ export default class NotiaPlugin extends Plugin {
 				);
 				img.alt = '';
 				img.draggable = false;
+				// Generated banners are composed for a centred wide crop;
+				// legacy coverPosition values do not shift them off-safe.
 				img.setAttribute('style',
-					`object-position: 50% ${coverPosition}%`);
+					`object-position: 50% ${coverGenerated ? 50 : coverPosition}%`);
 				img.setAttribute('title', this.t('changeCover'));
 				img.addEventListener('click', () => {
 					if (!header.hasClass('is-repositioning')) {
@@ -1982,6 +2001,7 @@ export default class NotiaPlugin extends Plugin {
 				img.addEventListener('error', () => {
 					img.remove();
 					header.removeClass('has-cover');
+					contentEl.removeClass('notia-has-cover');
 					if (!header.hasClass('has-icon')) {
 						header.addClass('notia-add-bar');
 					}
@@ -2037,7 +2057,7 @@ export default class NotiaPlugin extends Plugin {
 		// Reposition is a mode, not a plain drag (Notion's model):
 		// the cover never moves until this button is pressed, so a
 		// casual drag or scroll touch cannot shift it by accident.
-		if (coverSrc || coverGenerated) {
+		if (coverSrc) {
 			const repositionBtn = action(this.t('repositionCover'), () => {
 				const img = header.querySelector<HTMLImageElement>('.notia-cover');
 				if (img) this.enterCoverReposition(header, img, file, coverPosition);
@@ -2254,178 +2274,6 @@ export default class NotiaPlugin extends Plugin {
 		img.addEventListener('pointercancel', endDrag);
 		img.addEventListener('keydown', onKeyDown);
 		img.focus();
-	}
-
-	/**
-	 * Ambient cover extension (2026-12-29, third pass, after
-	 * studying how others avoid a seam): Apple Music does not
-	 * sample a flat colour — its background IS the artwork,
-	 * layered and Gaussian-blurred; Pixel Banner / Quire fade
-	 * the banner image itself out with a mask instead of
-	 * painting a colour over the page. A flat main-colour
-	 * gradient meeting the cover's top edge always leaves a
-	 * visible line (the colour never matches the image's top
-	 * row, and the gradient peak reads as a band). So the
-	 * plugin stamps the cover image itself as
-	 * --notia-cover-ambient and styles.css blurs + mask-fades
-	 * it upward into the page ground while the cover's own
-	 * top edge feathers into it. The sampled main colour
-	 * stays only as a fallback wash under the blurred image.
-	 * No cover keeps the original plain ground.
-	 */
-	private applyCoverTint(
-		contentEl: HTMLElement,
-		cover: {
-			coverSrc: string | null;
-			coverGradient: string | null;
-			coverGenerated: { params: CoverGenParams } | null;
-			coverPosition: number;
-			coverFile: TFile | null;
-		} | null,
-	): void {
-		if (!cover) {
-			this.clearCoverTint(contentEl);
-			return;
-		}
-		const key = (cover.coverGenerated
-			? `gen:${serializeGeneratedCover(cover.coverGenerated.params)}`
-			: cover.coverGradient
-				? `css:${cover.coverGradient}`
-				: `src:${cover.coverSrc ?? ''}`)
-			+ `|${cover.coverPosition}`;
-		if (contentEl.dataset.notiaTintKey === key
-			&& contentEl.hasClass('notia-cover-tint')) return;
-		contentEl.dataset.notiaTintKey = key;
-		// The ambient layer is the cover image itself (or the
-		// gradient), so it needs no colour sampling and works
-		// even when a remote cover refuses CORS reads.
-		const ambient = cover.coverGradient
-			?? (cover.coverSrc || cover.coverGenerated
-				? `url("${(cover.coverSrc
-					?? coverSvgDataUri(
-						cover.coverGenerated?.params
-						?? DEFAULT_COVER_PARAMS))
-					.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}")`
-				: null);
-		if (!ambient) {
-			this.clearCoverTint(contentEl, key);
-			return;
-		}
-		this.setElVar(contentEl, '--notia-cover-ambient', ambient);
-		this.setElVar(contentEl, '--notia-cover-pos',
-			`${cover.coverPosition}%`);
-		contentEl.addClass('notia-cover-tint');
-		const paint = (color: Rgb | null) => {
-			// A newer cover may have superseded this one while an
-			// image was sampling; never paint a stale colour.
-			if (contentEl.dataset.notiaTintKey !== key) return;
-			this.setElVar(contentEl, '--notia-cover-main',
-				color ? rgbCss(color) : null);
-		};
-		if (cover.coverGenerated) {
-			const palette = resolvePalette(cover.coverGenerated.params);
-			const main = parseHexColor(palette.c[1]);
-			const ground = parseHexColor(palette.bg);
-			paint(main && ground ? mixRgb(main, ground, 0.25) : main);
-			return;
-		}
-		if (cover.coverGradient) {
-			paint(gradientMainColor(cover.coverGradient));
-			return;
-		}
-		if (!cover.coverSrc) return;
-		const cached = this.coverColorCache.get(key);
-		if (cached !== undefined) {
-			paint(cached);
-			return;
-		}
-		void this.sampleCoverColor(cover.coverSrc, cover.coverFile)
-			.then((color) => {
-				this.coverColorCache.set(key, color);
-				paint(color);
-			});
-	}
-
-	/** Set/remove one CSS variable. setProperty (not string
-	 * surgery on the style attribute) so values containing
-	 * ';' or ')' — data URIs, remote URLs — survive intact. */
-	private setElVar(
-		el: HTMLElement, name: string, value: string | null,
-	): void {
-		if (value !== null) el.style.setProperty(name, value);
-		else el.style.removeProperty(name);
-	}
-
-	private clearCoverTint(contentEl: HTMLElement, keepKey?: string): void {
-		if (keepKey === undefined) delete contentEl.dataset.notiaTintKey;
-		if (contentEl.hasClass('notia-cover-tint')) {
-			contentEl.removeClass('notia-cover-tint');
-			this.setElVar(contentEl, '--notia-cover-main', null);
-			this.setElVar(contentEl, '--notia-cover-ambient', null);
-			this.setElVar(contentEl, '--notia-cover-pos', null);
-		}
-	}
-
-	/**
-	 * Dominant colour of an image cover, sampled on a 48×48
-	 * canvas. Vault files and data URIs read directly; remote
-	 * images are retried with CORS — a server that refuses makes
-	 * the canvas unreadable, and the tint simply stays off
-	 * (the cover itself still displays either way).
-	 */
-	/**
-	 * Vault covers sample from the file bytes: the app:// resource
-	 * URL taints a canvas, a same-document Blob URL does not.
-	 * Remote covers go through sampleImageColor's CORS attempt.
-	 */
-	private async sampleCoverColor(
-		src: string, file: TFile | null,
-	): Promise<Rgb | null> {
-		if (!file) return this.sampleImageColor(src);
-		try {
-			const buffer = await this.app.vault.readBinary(file);
-			const url = URL.createObjectURL(new Blob([buffer]));
-			try {
-				return await this.sampleImageColor(url);
-			} finally {
-				URL.revokeObjectURL(url);
-			}
-		} catch {
-			return null;
-		}
-	}
-
-	private sampleImageColor(src: string): Promise<Rgb | null> {
-		const attempt = (cors: boolean) => new Promise<Rgb | null>(
-			(resolve) => {
-				const img = new Image();
-				if (cors) img.crossOrigin = 'anonymous';
-				img.onload = () => {
-					try {
-						const canvas = createEl('canvas');
-						canvas.width = 48;
-						canvas.height = 48;
-						const ctx = canvas.getContext('2d',
-							{ willReadFrequently: true });
-						if (!ctx) {
-							resolve(null);
-							return;
-						}
-						ctx.drawImage(img, 0, 0, 48, 48);
-						resolve(dominantColor(
-							ctx.getImageData(0, 0, 48, 48).data));
-					} catch {
-						resolve(null);
-					}
-				};
-				img.onerror = () => resolve(null);
-				img.src = src;
-			},
-		);
-		const remote = /^https?:\/\//i.test(src);
-		return remote
-			? attempt(true)
-			: attempt(false);
 	}
 
 	/** Cover bleeds to the pane edges minus the scrollbar, so it
@@ -2715,10 +2563,19 @@ export default class NotiaPlugin extends Plugin {
 			cls: 'notia-block-btn is-grip',
 			attr: { 'aria-label': this.t('blockActions'), type: 'button' },
 		});
-		grip.setAttribute('data-tooltip', this.t('blockActions'));
+		grip.setAttribute('data-tooltip', this.t('blockDragHint'));
 		setIcon(grip, 'grip-vertical');
-		grip.addEventListener('mousedown', (evt) => evt.preventDefault());
-		grip.addEventListener('click', (evt) => this.openBlockMenu(evt));
+		grip.addEventListener('mousedown', (evt) => {
+			this.blockDrag?.begin(evt, this.gutterView, this.gutterLine);
+		});
+		grip.addEventListener('click', (evt) => {
+			if (this.blockDrag?.consumeSuppressedClick()) {
+				evt.preventDefault();
+				evt.stopPropagation();
+				return;
+			}
+			this.openBlockMenu(evt);
+		});
 		this.gutterEl = gutter;
 		return gutter;
 	}
@@ -2733,7 +2590,7 @@ export default class NotiaPlugin extends Plugin {
 		if (lineNumber < 1 || lineNumber > doc.lines) return this.hideGutter();
 		const line = doc.line(lineNumber);
 		if (!line.text.trim() || this.inFrontmatter(view, lineNumber)
-			|| /^\s*(```|~~~|\|)/.test(line.text)) {
+			|| /^\s*(```|~~~)/.test(line.text)) {
 			return this.hideGutter();
 		}
 		const coords = view.coordsAtPos(line.from);
@@ -2742,6 +2599,38 @@ export default class NotiaPlugin extends Plugin {
 		this.gutterView = view;
 		this.gutterLine = lineNumber;
 		this.gutterText = this.blockText(view)?.text ?? '';
+		// Widget-rendered blocks (callouts, tables, math, embeds) have
+		// no .cm-line: posAtCoords gives their inner source lines, and
+		// coordsAtPos on those lines drifts to the widget's far right
+		// edge. Anchor the handle to the widget's first line / top-left
+		// instead, so the grip stays beside the block.
+		let lineEl: Element | null = null;
+		try {
+			const domNode = view.domAtPos(line.from).node;
+			const domEl = domNode.nodeType === 1
+				? domNode as Element : domNode.parentElement;
+			lineEl = domEl?.closest('.cm-line') ?? null;
+		} catch {
+			lineEl = null;
+		}
+		let anchorCoords = coords;
+		let isWidget = false;
+		let foldLine = line;
+		let foldLineNumber = lineNumber;
+		if (!lineEl) {
+			const block = dragBlockAt(
+				buildDragBlocks(doc.toString().split('\n')), lineNumber - 1);
+			if (block) {
+				const startLine = doc.line(block.start + 1);
+				const startCoords = view.coordsAtPos(startLine.from);
+				if (startCoords) {
+					anchorCoords = startCoords;
+					isWidget = true;
+					foldLine = startLine;
+					foldLineNumber = startLine.number;
+				}
+			}
+		}
 		// Anchor to the block's visual start, not the line box:
 		// coordsAtPos(line.from) is the content column edge for
 		// every line, so a nested list item's handles sat a whole
@@ -2754,9 +2643,10 @@ export default class NotiaPlugin extends Plugin {
 		// rendered title (hidden formatting width), which pushed
 		// the gutter into the chevron; the line-box edge is the
 		// title's visual start there.
-		const anchor = /^#{1,6}\s/.test(line.text) ? coords
-			: (firstNonSpace > 0
-				? view.coordsAtPos(line.from + firstNonSpace) : null) ?? coords;
+		const anchor = isWidget ? anchorCoords
+			: /^#{1,6}\s/.test(line.text) ? coords
+				: (firstNonSpace > 0
+					? view.coordsAtPos(line.from + firstNonSpace) : null) ?? coords;
 		// Reserve the fold-indicator zone only on lines that
 		// actually have a chevron (heading, list parent, callout):
 		// reserving it everywhere left a dead 24px gap on plain
@@ -2768,8 +2658,6 @@ export default class NotiaPlugin extends Plugin {
 		// degrades to the grip button alone, and if even that
 		// does not fit, stay hidden (on a phone-width margin
 		// that is the honest outcome).
-		const lineEl = view.domAtPos(line.from).node.parentElement
-			?.closest('.cm-line');
 		// The chevron DOM only materialises on hover for some
 		// lines (headings measured null at gutter time), so also
 		// derive foldability from the text: heading, callout, or
@@ -2777,17 +2665,17 @@ export default class NotiaPlugin extends Plugin {
 		const indentOf = (text: string): number =>
 			text.match(/^\s*/)?.[0].replace(/\t/g, '    ').length ?? 0;
 		let hasChildren = false;
-		if (/^\s*([-*+]|\d+[.)])\s/.test(line.text)) {
-			for (let i = lineNumber + 1; i <= doc.lines; i++) {
+		if (/^\s*([-*+]|\d+[.)])\s/.test(foldLine.text)) {
+			for (let i = foldLineNumber + 1; i <= doc.lines; i++) {
 				const next = doc.line(i).text;
 				if (!next.trim()) continue;
-				hasChildren = indentOf(next) > indentOf(line.text);
+				hasChildren = indentOf(next) > indentOf(foldLine.text);
 				break;
 			}
 		}
 		const foldable = !!lineEl?.querySelector('.collapse-indicator')
-			|| /^#{1,6}\s/.test(line.text)
-			|| /^\s*>\s*\[!/.test(line.text)
+			|| /^#{1,6}\s/.test(foldLine.text)
+			|| /^\s*>\s*\[!/.test(foldLine.text)
 			|| hasChildren;
 		const btn = Platform.isMobile ? 44 : 24;
 		const gap = foldable ? 28 : 6;
@@ -2796,8 +2684,11 @@ export default class NotiaPlugin extends Plugin {
 		// One handle only (grip) — the + add-block button is gone.
 		const left = anchor.left - btn - gap;
 		if (left < paneLeft + 2) return this.hideGutter();
-		// Vertically centre on the first line (headings included).
-		const top = coords.top + (coords.bottom - coords.top) / 2 - 12;
+		// Vertically centre on the first line (headings included);
+		// tall widget blocks keep the handle at their top edge.
+		const top = isWidget
+			? anchorCoords.top + 4
+			: coords.top + (coords.bottom - coords.top) / 2 - 12;
 		gutter.setAttribute('style',
 			`position: fixed; left: ${Math.round(left)}px; top: ${Math.round(top)}px`);
 		gutter.addClass('is-visible');
@@ -2812,48 +2703,172 @@ export default class NotiaPlugin extends Plugin {
 		return false;
 	}
 
-	private blockText(view: EditorView): { text: string; from: number; to: number } | null {
+	/** Whole block span for handle actions: list items stay single-line
+	 * (their children are separate items), while multi-line quoted /
+	 * callout blocks move, copy and delete as one unit. */
+	private blockBounds(
+		lines: readonly string[], lineIndex: number,
+	): [number, number] {
+		const node = dragBlockAt(buildDragBlocks(lines), lineIndex);
+		if (node && !node.isList) return [node.start, node.end];
+		return blockRange(lines, lineIndex);
+	}
+
+	private blockText(view: EditorView): BlockSnapshot | null {
 		if (this.gutterLine < 1) return null;
 		const doc = view.state.doc;
 		const lines = doc.toString().split('\n');
-		const [start, end] = blockRange(lines, this.gutterLine - 1);
+		const startLine = this.gutterLine - 1;
+		const [start, end] = this.blockBounds(lines, startLine);
 		const from = doc.line(start + 1).from;
 		const to = doc.line(end + 1).to;
-		return { text: doc.sliceString(from, to), from, to };
+		return {
+			text: doc.sliceString(from, to), from, to, startLine: start, endLine: end,
+		};
+	}
+
+	private indentUnitChars(): string {
+		const vault = this.app.vault as unknown as {
+			getConfig?: (key: string) => unknown;
+		};
+		const useTab = vault.getConfig?.('useTab');
+		const tabSize = Number(vault.getConfig?.('tabSize')) || 4;
+		return useTab ? '\t' : ' '.repeat(Math.max(1, Math.min(8, tabSize)));
 	}
 
 
 	/** Menu actions re-check the block text: if the document changed
 	 * under the open handle, act on nothing rather than wrong text. */
 	private verifyBlock(
-		view: EditorView, block: { text: string; from: number; to: number },
+		view: EditorView, block: BlockSnapshot,
 	): boolean {
 		return view.state.doc.sliceString(block.from, block.to) === block.text
 			&& block.text === this.gutterText;
 	}
 
-	private moveBlock(direction: -1 | 1): void {
-		const view = this.gutterView;
-		if (!view || this.gutterLine < 1) return;
+	private moveBlock(
+		view: EditorView, block: BlockSnapshot, direction: -1 | 1,
+	): void {
 		const doc = view.state.doc;
 		const lines = doc.toString().split('\n');
-		const [start, end] = blockRange(lines, this.gutterLine - 1);
-		const moved = moveBlockLines(lines, start, end, direction);
+		if (lines.slice(block.startLine, block.endLine + 1).join('\n')
+			!== block.text) {
+			new Notice(this.t('blockChanged'));
+			this.hideGutter();
+			return;
+		}
+		const moved = moveBlockStep(
+			lines, block.startLine, direction, this.indentUnitChars(),
+		);
 		if (!moved) return;
-		// Replace only the swapped span, not the whole document:
-		// a full replace reset scroll/selection and made undo
-		// restore the entire note instead of one block move.
-		let lo = 0;
-		while (lo < lines.length && lines[lo] === moved[lo]) lo++;
-		let hi = lines.length - 1;
-		while (hi > lo && lines[hi] === moved[hi]) hi--;
-		const from = doc.line(lo + 1).from;
-		const to = doc.line(hi + 1).to;
+		// Diff whole texts: aligning old/new lines by index truncates
+		// the tail when the move inserts a blank line.
+		const edit = minimalTextEdit(lines.join('\n'), moved.join('\n'));
+		if (!edit) return;
 		view.dispatch({
-			changes: { from, to, insert: moved.slice(lo, hi + 1).join('\n') },
+			changes: edit,
+			userEvent: 'move.block',
 		});
 		view.focus();
 		this.hideGutter();
+	}
+
+	/** File backing an editor view, for building markdown links. */
+	private fileForView(view: EditorView): TFile | null {
+		let found: TFile | null = null;
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const v = leaf.view;
+			if (v instanceof MarkdownView && v.file
+				&& v.contentEl.contains(view.dom)) {
+				found = v.file;
+			}
+		});
+		return found ?? this.app.workspace.getActiveViewOfType(MarkdownView)?.file
+			?? null;
+	}
+
+	/** Existing block id for a block: inline at the end of its last line
+	 * or on its own line right after (quotes, tables, code, math). */
+	private existingBlockId(
+		file: TFile, lines: string[], block: BlockSnapshot,
+	): string | null {
+		const last = lines[block.endLine] ?? '';
+		const inline = /(?:^|[ \t])\^([A-Za-z0-9-]+)[ \t]*$/.exec(last);
+		if (inline?.[1]) return inline[1];
+		for (let i = block.endLine + 1; i < lines.length; i++) {
+			const text = (lines[i] ?? '').trim();
+			if (!text) continue;
+			const standalone = /^\^([A-Za-z0-9-]+)$/.exec(text);
+			if (standalone?.[1]) return standalone[1];
+			break;
+		}
+		const cache = this.app.metadataCache.getFileCache(file);
+		const entries = [
+			...(cache?.sections ?? []), ...(cache?.listItems ?? []),
+		];
+		const hit = entries.find((entry) => entry.id
+			&& entry.position.start.line === block.startLine);
+		return hit?.id ?? null;
+	}
+
+	private newBlockId(text: string): string {
+		const used = new Set<string>();
+		for (const match of text.matchAll(/\^([A-Za-z0-9-]+)/g)) {
+			if (match[1]) used.add(match[1]);
+		}
+		let id = '';
+		do {
+			id = Math.random().toString(36).slice(2, 8).padEnd(6, '0');
+		} while (used.has(id));
+		return id;
+	}
+
+	/** Copy [[Note#^id]] (or [[Note#Heading]] for headings) to the
+	 * clipboard, adding a block id to the note when the block has none. */
+	private copyBlockLink(
+		view: EditorView, block: BlockSnapshot,
+	): void {
+		const file = this.fileForView(view);
+		if (!file) return;
+		const lines = view.state.doc.toString().split('\n');
+		if (lines.slice(block.startLine, block.endLine + 1).join('\n')
+			!== block.text) {
+			new Notice(this.t('blockChanged'));
+			this.hideGutter();
+			return;
+		}
+		const heading = headingAnchorText(
+			lines.slice(block.startLine, block.endLine + 1),
+		);
+		const writeLink = (link: string): void => {
+			if (!link) return;
+			navigator.clipboard.writeText(link)
+				.then(() => new Notice(this.t('blockLinkCopied')))
+				.catch(() => new Notice(this.t('blockCopyFailed')));
+		};
+		if (heading !== null) {
+			writeLink(this.app.fileManager.generateMarkdownLink(
+				file, '', `#${heading}`,
+			));
+			return;
+		}
+		let id = this.existingBlockId(file, lines, block);
+		if (!id) {
+			id = this.newBlockId(view.state.doc.toString());
+			const doc = view.state.doc;
+			const endPos = doc.line(block.endLine + 1).to;
+			const blockLines = lines.slice(block.startLine, block.endLine + 1);
+			const insert = blockIdOnOwnLine(blockLines)
+				? `\n\n^${id}`
+				: `${/\s$/.test(doc.line(block.endLine + 1).text) ? '' : ' '}^${id}`;
+			view.dispatch({
+				changes: { from: endPos, insert },
+				userEvent: 'input',
+			});
+		}
+		writeLink(this.app.fileManager.generateMarkdownLink(
+			file, '', `#^${id}`,
+		));
 	}
 
 	private openBlockMenu(evt: MouseEvent): void {
@@ -2872,39 +2887,59 @@ export default class NotiaPlugin extends Plugin {
 			this.hideGutter();
 			return true;
 		};
-		// Boundary state: move up/down grey out at the edges
-		// instead of offering a click that does nothing.
+		// Snapshot the lines now: opening the menu moves the pointer off
+		// the editor and hides the gutter, so actions must never read
+		// gutterLine again after this point.
 		const lines = view.state.doc.toString().split('\n');
-		const [start, end] = blockRange(lines, this.gutterLine - 1);
-		const canUp = !!moveBlockLines(lines, start, end, -1);
-		const canDown = !!moveBlockLines(lines, start, end, 1);
+		const canUp = !!moveBlockStep(
+			lines, block.startLine, -1, this.indentUnitChars(),
+		);
+		const canDown = !!moveBlockStep(
+			lines, block.startLine, 1, this.indentUnitChars(),
+		);
 		const menu = new Menu();
 		menu.addItem((item) => item
 			.setTitle(this.t('blockCopy'))
 			.setIcon('copy')
 			.onClick(() => {
 				if (stale()) return;
-				navigator.clipboard.writeText(block.text)
+				navigator.clipboard.writeText(stripBlockId(block.text))
 					.then(() => new Notice(this.t('blockCopied')))
 					.catch(() => new Notice(this.t('blockCopyFailed')));
+			}));
+		menu.addItem((item) => item
+			.setTitle(this.t('copyBlockLink'))
+			.setIcon('link')
+			.onClick(() => {
+				if (stale()) return;
+				this.copyBlockLink(view, block);
 			}));
 		menu.addItem((item) => item
 			.setTitle(this.t('moveUp'))
 			.setIcon('arrow-up')
 			.setDisabled(!canUp)
-			.onClick(() => { if (!stale()) this.moveBlock(-1); }));
+			.onClick(() => {
+				if (stale()) return;
+				this.moveBlock(view, block, -1);
+			}));
 		menu.addItem((item) => item
 			.setTitle(this.t('moveDown'))
 			.setIcon('arrow-down')
 			.setDisabled(!canDown)
-			.onClick(() => { if (!stale()) this.moveBlock(1); }));
+			.onClick(() => {
+				if (stale()) return;
+				this.moveBlock(view, block, 1);
+			}));
 		menu.addItem((item) => item
 			.setTitle(this.t('blockDuplicate'))
 			.setIcon('copy-plus')
 			.onClick(() => {
 				if (stale()) return;
 				view.dispatch({
-					changes: { from: block.to, insert: `\n\n${block.text}` },
+					changes: {
+						from: block.to,
+						insert: `\n\n${stripBlockId(block.text)}`,
+					},
 				});
 				view.focus();
 			}));
@@ -2988,8 +3023,9 @@ export default class NotiaPlugin extends Plugin {
 			let moveQueued = false;
 			let lastLine = -1;
 			let lastY = 0;
+			const dragBusy = (): boolean => !!this.blockDrag?.isBusy();
 			const onMove = (evt: MouseEvent): void => {
-				if (!eligible() || moveQueued) return;
+				if (!eligible() || moveQueued || dragBusy()) return;
 				// Hysteresis: tiny vertical jitter keeps the same line.
 				if (Math.abs(evt.clientY - lastY) < 3 && lastLine > 0) return;
 				lastY = evt.clientY;
@@ -3004,17 +3040,19 @@ export default class NotiaPlugin extends Plugin {
 				});
 			};
 			const onLeave = (): void => {
+				if (dragBusy()) return;
 				// Keep the gutter while the pointer travels onto it.
 				window.setTimeout(() => {
 					if (!this.gutterEl?.matches(':hover')) this.hideGutter();
 				}, 120);
 			};
-			const onScroll = (): void => this.hideGutter();
+			const onScroll = (): void => { if (!dragBusy()) this.hideGutter(); };
 			view.dom.addEventListener('mousemove', onMove);
 			view.dom.addEventListener('mouseleave', onLeave);
 			view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
 			return {
 				update: (update: ViewUpdate): void => {
+					if (dragBusy()) return;
 					// Touch devices have no hover: follow the caret instead.
 					if (Platform.isMobile && update.selectionSet && eligible()) {
 						const head = update.state.selection.main.head;
@@ -3179,15 +3217,19 @@ class ValueModal extends Modal {
 			makePane = scroll.createDiv({ cls: 'notia-picker-pane' });
 		}
 		const pane = presetsPane ?? scroll;
-		const input = pane.createEl('input', {
-			cls: 'notia-modal-input',
-			attr: {
-				type: 'text',
-				placeholder: t(isCover ? 'coverDesc' : 'iconDesc'),
-				'aria-label': t(isCover ? 'coverTitle' : 'iconTitle'),
-			},
-		});
-		input.value = rawTokenCurrent ? '' : this.current;
+		let input: HTMLInputElement | null = null;
+		if (!isCover) {
+			input = pane.createEl('input', {
+				cls: 'notia-modal-input',
+				attr: {
+					type: 'text',
+					placeholder: t('iconDesc'),
+					'aria-label': t('iconTitle'),
+				},
+			});
+			input.value = rawTokenCurrent ? '' : this.current;
+		}
+		let vaultSearch: HTMLInputElement | null = null;
 		const preview = pane.createDiv({ cls: 'notia-modal-preview' });
 		const error = pane.createDiv({
 			cls: 'notia-modal-error',
@@ -3293,6 +3335,7 @@ class ValueModal extends Modal {
 				});
 		};
 		const validateInput = (): boolean => {
+			if (!input) return !!presetPending;
 			const value = input.value.trim();
 			if (!value) {
 				// Empty input keeps a tile/preset selection; with
@@ -3319,28 +3362,6 @@ class ValueModal extends Modal {
 
 		if (!isCover) {
 			this.buildEmojiPicker(pane, select);
-		} else {
-			pane.createDiv({
-				cls: 'notia-picker-label', text: t('coverGradients'),
-			});
-			const grid = pane.createDiv({ cls: 'notia-gradient-grid' });
-			for (const [token, css] of Object.entries(COVER_GRADIENTS)) {
-				// Friendly name only; the stored token stays internal.
-				const name = token.replace(/^(gradient|pattern)-/, '')
-					.replace(/^./, (c) => c.toUpperCase());
-				const btn = grid.createEl('button', {
-					cls: 'notia-gradient-btn',
-					attr: {
-						type: 'button',
-						'aria-label': `${t('coverGradients')}: ${name}`,
-						'aria-pressed': 'false',
-						title: name,
-					},
-				});
-				btn.dataset.notiaValue = token;
-				btn.setAttribute('style', `background: ${css}`);
-				btn.addEventListener('click', () => select(token));
-			}
 		}
 
 		// Images already in the vault: newest first, searchable,
@@ -3350,10 +3371,12 @@ class ValueModal extends Modal {
 			.filter((f) => /^(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(f.extension))
 			.sort((a, b) => b.stat.mtime - a.stat.mtime
 				|| a.path.localeCompare(b.path));
-		if (allImages.length) {
-			pane.createDiv({
-				cls: 'notia-picker-label', text: t('vaultImages'),
-			});
+		if (allImages.length || isCover) {
+			if (!isCover) {
+				pane.createDiv({
+					cls: 'notia-picker-label', text: t('vaultImages'),
+				});
+			}
 			const search = pane.createEl('input', {
 				cls: 'notia-modal-input notia-vault-search',
 				attr: {
@@ -3362,13 +3385,18 @@ class ValueModal extends Modal {
 					'aria-label': t('vaultImagesSearch'),
 				},
 			});
+			if (isCover) vaultSearch = search;
+			const meta = isCover
+				? pane.createDiv({ cls: 'notia-vault-meta' })
+				: null;
 			const list = pane.createDiv({
 				cls: 'notia-vault-images'
 					+ (isCover ? ' is-cover' : ' is-icon'),
 			});
 			const empty = pane.createDiv({
 				cls: 'notia-vault-empty is-hidden',
-				text: t('vaultImagesNoResults'),
+				text: t(allImages.length
+					? 'vaultImagesNoResults' : 'vaultImagesEmpty'),
 			});
 			const moreBtn = pane.createEl('button', {
 				cls: 'notia-vault-more', text: t('vaultImagesMore'),
@@ -3405,8 +3433,20 @@ class ValueModal extends Modal {
 				}
 				shown = Math.min(images.length, shown + PAGE);
 				moreBtn.toggleClass('is-hidden', shown >= images.length);
-				empty.toggleClass('is-hidden', images.length > 0);
+				if (allImages.length === 0) {
+					empty.setText(t('vaultImagesEmpty'));
+					empty.removeClass('is-hidden');
+				} else {
+					empty.setText(t('vaultImagesNoResults'));
+					empty.toggleClass('is-hidden', images.length > 0);
+				}
 				list.toggleClass('is-hidden', images.length === 0);
+				if (meta) {
+					const query = search.value.trim();
+					meta.setText(this.plugin.t(query
+						? 'vaultImagesMatched' : 'vaultImagesCount',
+						{ count: String(images.length) }));
+				}
 				syncSelection();
 			};
 			search.addEventListener('input', () => renderImages(true));
@@ -3469,13 +3509,13 @@ class ValueModal extends Modal {
 			const value = pendingValue();
 			if (value && value !== this.current) submit(value);
 		});
-		input.addEventListener('input', () => {
+		input?.addEventListener('input', () => {
 			validateInput();
 			pane.dispatchEvent(new CustomEvent('notia-pending', {
 				detail: presetPending,
 			}));
 		});
-		input.addEventListener('keydown', (evt) => {
+		input?.addEventListener('keydown', (evt) => {
 			if (evt.key !== 'Enter') return;
 			evt.preventDefault();
 			if (validateInput() && presetPending
@@ -3489,7 +3529,10 @@ class ValueModal extends Modal {
 		syncApply();
 		if (!Platform.isMobile && activeTab === 'presets'
 			&& !rawTokenCurrent) {
-			window.setTimeout(() => input.focus(), 50);
+			window.setTimeout(() => {
+				if (isCover) vaultSearch?.focus();
+				else input?.focus();
+			}, 50);
 		}
 		// Referenced so the icon parse is not dead code when the
 		// current value is a plain emoji (preview covers it).
@@ -3499,11 +3542,10 @@ class ValueModal extends Modal {
 	private genCleanup: (() => void) | null = null;
 
 	/**
-	 * Make-your-own cover: parametric generator inside the picker.
-	 * Live preview on top, one main action (shuffle), then style
-	 * thumbnails, palette dots, a few sliders; fine-tuning and the
-	 * title overlay stay folded until asked for. Nothing is written
-	 * until Apply — this only reports params upward.
+	 * Auto-generated cover: parametric banner generator inside the
+	 * picker. Live preview on top, one main action (shuffle), then
+	 * style thumbnails and palette dots. Nothing is written until
+	 * Apply — this only reports params upward.
 	 * Returns a cleanup for timers/frames.
 	 */
 	private buildCoverGenerator(
@@ -3511,13 +3553,13 @@ class ValueModal extends Modal {
 		initial: CoverGenParams,
 		onChange: (params: CoverGenParams) => void,
 	): () => void {
-		const t = (key: TranslationKey) => this.plugin.t(key);
+		const t = (key: TranslationKey, vars?: Record<string, string>): string =>
+			this.plugin.t(key, vars);
 		const win = pane.ownerDocument.defaultView ?? window;
 		const params: CoverGenParams = {
 			...initial,
 			custom: initial.custom ? { ...initial.custom } : null,
 		};
-		let lastPos: CoverTitlePos = params.pos !== 'none' ? params.pos : 'bl';
 		const emit = (): void => onChange(params);
 		const styleKeys: Record<CoverStyle, TranslationKey> = {
 			hills: 'coverStyleHills', waves: 'coverStyleWaves',
@@ -3526,6 +3568,23 @@ class ValueModal extends Modal {
 			ridge: 'coverStyleRidge', blobs: 'coverStyleBlobs',
 			gradient: 'coverStyleGradient', grid: 'coverStyleGrid',
 			bauhaus: 'coverStyleBauhaus', flow: 'coverStyleFlow',
+			plaid: 'coverStylePlaid', terrazzo: 'coverStyleTerrazzo',
+			'solid-flat': 'coverStyleSolidFlat',
+			'solid-paper': 'coverStyleSolidPaper',
+			'solid-grain': 'coverStyleSolidGrain',
+			'grad-linear': 'coverStyleGradLinear',
+			'grad-radial': 'coverStyleGradRadial',
+			'grad-aurora': 'coverStyleGradAurora',
+			'grad-beam': 'coverStyleGradBeam',
+			'mix-split': 'coverStyleMixSplit',
+			'mix-blocks': 'coverStyleMixBlocks',
+			'mix-bands': 'coverStyleMixBands',
+			'mix-overlap': 'coverStyleMixOverlap',
+			layers: 'coverStyleLayers', horizon: 'coverStyleHorizon',
+			atlas: 'coverStyleAtlas', louver: 'coverStyleLouver',
+			fold: 'coverStyleFold', riso: 'coverStyleRiso',
+			brutal: 'coverStyleBrutal', collage: 'coverStyleCollage',
+			skyline: 'coverStyleSkyline', grove: 'coverStyleGrove',
 		};
 		const paletteKeys: Record<string, TranslationKey> = {
 			warm: 'coverPaletteWarm', mist: 'coverPaletteMist',
@@ -3535,13 +3594,62 @@ class ValueModal extends Modal {
 			grape: 'coverPaletteGrape', ink: 'coverPaletteInk',
 			mint: 'coverPaletteMint', dusk: 'coverPaletteDusk',
 		};
+		const curveLevels = [15, 40, 65, 95] as const;
+		const sizeLevels = [65, 90, 120, 155] as const;
+		const curveLabels: TranslationKey[] = [
+			'coverGenCurveCalm', 'coverGenCurveSoft',
+			'coverGenCurveNatural', 'coverGenCurveStrong',
+		];
+		const sizeLabels: TranslationKey[] = [
+			'coverGenSizeSmall', 'coverGenSizeNormal',
+			'coverGenSizeLarge', 'coverGenSizeXLarge',
+		];
+		const transitionLabels: TranslationKey[] = [
+			'coverGenCurveSoft', 'coverGenCurveNatural',
+			'coverGenClear', 'coverGenBanded',
+		];
+		const shapeLabels: TranslationKey[] = [
+			'coverGenCurveCalm', 'coverGenCurveSoft',
+			'coverGenCurveNatural', 'coverGenShapeBold',
+		];
+		const solidColors = COVER_SOLID_COLORS as readonly string[];
+		const newStyleIds = COVER_NEW_GENERATED_STYLES as readonly string[];
+		const familyStyles: Record<CoverStyleFamily, readonly CoverStyle[]> = {
+			solid: COVER_SOLID_STYLES,
+			gradient: COVER_GRADIENT_STYLES,
+			mix: COVER_MIX_STYLES,
+			generate: [...LEGACY_COVER_STYLES, ...COVER_NEW_GENERATED_STYLES],
+		};
+		const currentFamily = (): CoverStyleFamily =>
+			coverStyleFamily(params.style);
+		const nearestIndex = (levels: readonly number[], value: number): number => {
+			let best = 0;
+			for (let i = 1; i < levels.length; i++) {
+				if (Math.abs((levels[i] ?? 0) - value)
+					< Math.abs((levels[best] ?? 0) - value)) best = i;
+			}
+			return best;
+		};
+		const randomSeed = (): string =>
+			String(Math.floor(Math.random() * 999999));
+		const pickRandom = <T,>(list: readonly T[]): T =>
+			list[Math.floor(Math.random() * list.length)] as T;
+		const pickOther = <T,>(list: readonly T[], current: T): T => {
+			const others = list.filter((item) => item !== current);
+			return pickRandom(others.length ? others : list);
+		};
 
-		// Live preview.
+		// Live preview. Drag the artwork to move the sun / moon or the
+		// pattern; gradient and mix families move their composition.
 		const previewWrap = pane.createDiv({ cls: 'notia-gen-preview' });
 		const previewImg = previewWrap.createEl('img', {
 			cls: 'notia-gen-preview-img',
-			attr: { alt: '', 'aria-label': t('coverGenPreview') },
+			attr: {
+				alt: '', 'aria-label': t('coverGenPreview'),
+				draggable: 'false',
+			},
 		});
+		const hintEl = pane.createDiv({ cls: 'notia-gen-orb-hint' });
 		let raf = 0;
 		const renderPreviewNow = (): void => {
 			previewImg.src = coverSvgDataUri(params);
@@ -3554,427 +3662,707 @@ class ValueModal extends Modal {
 			});
 		};
 
-		// Main action + seed.
-		const actions = pane.createDiv({ cls: 'notia-gen-actions' });
-		const shuffleBtn = actions.createEl('button', {
-			cls: 'notia-gen-shuffle mod-cta',
-			attr: {
-				type: 'button',
-				'aria-label': t('coverGenShuffle'),
-				title: t('coverGenShuffle'),
-			},
-		});
-		setIcon(shuffleBtn.createSpan({ cls: 'notia-gen-btn-icon' }), 'shuffle');
-		const seedInput = actions.createEl('input', {
-			cls: 'notia-modal-input notia-gen-seed',
-			attr: {
-				type: 'text', maxlength: '64',
-				placeholder: t('coverGenSeed'),
-				'aria-label': t('coverGenSeed'),
-			},
-		});
-		seedInput.value = params.seed;
-		const diceBtn = actions.createEl('button', {
-			cls: 'notia-gen-dice',
-			attr: {
-				type: 'button',
-				'aria-label': t('coverGenSeedRandom'),
-				title: t('coverGenSeedRandom'),
-			},
-		});
-		setIcon(diceBtn, 'dices');
-
-		// Style thumbnails: one scroll row, expandable to a grid.
-		const styleHead = pane.createDiv({ cls: 'notia-gen-style-head' });
-		styleHead.createDiv({
-			cls: 'notia-picker-label', text: t('coverGenStyle'),
-		});
-		const expandBtn = styleHead.createEl('button', {
-			cls: 'notia-gen-expand',
-			text: t('coverGenExpand'),
-			attr: { type: 'button', 'aria-expanded': 'false' },
-		});
-		const styleRow = pane.createDiv({ cls: 'notia-gen-styles' });
-		expandBtn.addEventListener('click', () => {
-			const open = !styleRow.hasClass('is-expanded');
-			styleRow.toggleClass('is-expanded', open);
-			expandBtn.setText(t(open
-				? 'coverGenCollapse' : 'coverGenExpand'));
-			expandBtn.setAttribute('aria-expanded', String(open));
-		});
-		const styleBtns = new Map<CoverStyle, HTMLButtonElement>();
-		const styleThumbs = new Map<CoverStyle, HTMLImageElement>();
-		for (const style of COVER_STYLES) {
-			const btn = styleRow.createEl('button', {
-				cls: 'notia-gen-style-btn',
-				attr: { type: 'button', 'aria-pressed': 'false' },
-			});
-			const img = btn.createEl('img', {
-				cls: 'notia-gen-style-thumb', attr: { alt: '' },
-			});
-			btn.createSpan({ cls: 'notia-gen-style-name', text: t(styleKeys[style]) });
-			btn.addEventListener('click', () => {
-				params.style = style;
-				syncPressed();
-				emit();
-				renderPreview();
-			});
-			styleBtns.set(style, btn);
-			styleThumbs.set(style, img);
-		}
-		let thumbTimer = 0;
-		const renderThumbsNow = (): void => {
-			for (const style of COVER_STYLES) {
-				const img = styleThumbs.get(style);
-				if (!img) continue;
-				img.src = coverSvgDataUri({
-					...params, style,
-					pos: 'none', title: '', sub: '', ratio: 'cover',
-					grain: false, vignette: false,
-				});
+		type DragMode = 'orb' | 'pattern' | 'none';
+		const dragMode = (): DragMode => {
+			const family = currentFamily();
+			if (family === 'solid') return 'none';
+			if (family === 'gradient' || family === 'mix') return 'pattern';
+			return params.orb && coverStyleHasOrb(params.style)
+				? 'orb' : 'pattern';
+		};
+		const syncDragUi = (): void => {
+			const family = currentFamily();
+			const mode = dragMode();
+			const hint = t(family === 'solid'
+				? 'coverGenSolidHint' : 'coverGenDragHint');
+			const draggable = mode !== 'none';
+			previewWrap.toggleClass('is-draggable', draggable);
+			if (draggable) {
+				previewWrap.setAttribute('tabindex', '0');
+				previewWrap.setAttribute('aria-label', hint);
+			} else {
+				previewWrap.removeAttribute('tabindex');
+				previewWrap.removeAttribute('aria-label');
 			}
+			hintEl.setText(hint);
+			hintEl.removeClass('is-hidden');
 		};
-		const renderThumbsSoon = (): void => {
-			win.clearTimeout(thumbTimer);
-			thumbTimer = win.setTimeout(renderThumbsNow, 150);
+		let activePointer: number | null = null;
+		let patternStart: {
+			x: number; y: number; shiftX: number; shiftY: number;
+		} | null = null;
+		const setOrbFromPointer = (ev: PointerEvent): void => {
+			const rect = previewWrap.getBoundingClientRect();
+			if (rect.width <= 0 || rect.height <= 0) return;
+			const px = Math.min(1, Math.max(
+				0, (ev.clientX - rect.left) / rect.width,
+			));
+			const py = Math.min(1, Math.max(
+				0, (ev.clientY - rect.top) / rect.height,
+			));
+			params.orbX = Math.round(px * 100);
+			params.orbY = Math.round(py * 100);
+			emit();
+			renderPreview();
 		};
+		const movePatternFromPointer = (ev: PointerEvent): void => {
+			const start = patternStart;
+			const rect = previewWrap.getBoundingClientRect();
+			if (!start || rect.width <= 0 || rect.height <= 0) return;
+			const dx = (ev.clientX - start.x) / rect.width;
+			const dy = (ev.clientY - start.y) / rect.height;
+			params.shiftX = Math.min(50, Math.max(
+				-50, Math.round(start.shiftX + dx * 120),
+			));
+			params.shiftY = Math.min(50, Math.max(
+				-50, Math.round(start.shiftY + dy * 120),
+			));
+			emit();
+			renderPreview();
+		};
+		previewWrap.addEventListener('pointerdown', (ev) => {
+			if (ev.button !== 0) return;
+			const mode = dragMode();
+			if (mode === 'none') return;
+			ev.preventDefault();
+			activePointer = ev.pointerId;
+			previewWrap.addClass('is-dragging');
+			try {
+				previewWrap.setPointerCapture?.(ev.pointerId);
+			} catch {
+				// Synthetic pointers may not be capturable.
+			}
+			if (mode === 'orb') {
+				setOrbFromPointer(ev);
+			} else {
+				patternStart = {
+					x: ev.clientX, y: ev.clientY,
+					shiftX: params.shiftX, shiftY: params.shiftY,
+				};
+			}
+		});
+		previewWrap.addEventListener('pointermove', (ev) => {
+			if (activePointer !== ev.pointerId) return;
+			ev.preventDefault();
+			if (dragMode() === 'orb') setOrbFromPointer(ev);
+			else movePatternFromPointer(ev);
+		});
+		const endPreviewDrag = (ev: PointerEvent): void => {
+			if (activePointer !== ev.pointerId) return;
+			activePointer = null;
+			patternStart = null;
+			previewWrap.removeClass('is-dragging');
+			try {
+				previewWrap.releasePointerCapture?.(ev.pointerId);
+			} catch {
+				// Capture may already be gone.
+			}
+			// Land the final frame now (the last rAF may still be queued).
+			if (raf) {
+				win.cancelAnimationFrame(raf);
+				raf = 0;
+			}
+			renderPreviewNow();
+		};
+		previewWrap.addEventListener('pointerup', endPreviewDrag);
+		previewWrap.addEventListener('pointercancel', endPreviewDrag);
+		previewWrap.addEventListener('keydown', (ev) => {
+			const mode = dragMode();
+			if (mode === 'none') return;
+			const step = ev.shiftKey ? 10 : 3;
+			let dx = 0;
+			let dy = 0;
+			if (ev.key === 'ArrowLeft') dx = -step;
+			else if (ev.key === 'ArrowRight') dx = step;
+			else if (ev.key === 'ArrowUp') dy = -step;
+			else if (ev.key === 'ArrowDown') dy = step;
+			if (!dx && !dy) return;
+			ev.preventDefault();
+			if (mode === 'orb') {
+				if (dx) {
+					const baseX = params.orbX >= 0 ? params.orbX : 60;
+					params.orbX = Math.min(100, Math.max(0, baseX + dx));
+				}
+				if (dy) {
+					const baseY = params.orbY >= 0 ? params.orbY : 40;
+					params.orbY = Math.min(100, Math.max(0, baseY + dy));
+				}
+			} else {
+				params.shiftX = Math.min(50, Math.max(-50, params.shiftX + dx));
+				params.shiftY = Math.min(50, Math.max(-50, params.shiftY + dy));
+			}
+			emit();
+			renderPreviewNow();
+		});
 
-		// Palette dots + custom three colours.
-		pane.createDiv({ cls: 'notia-picker-label', text: t('coverGenPalette') });
-		const paletteRow = pane.createDiv({ cls: 'notia-gen-palettes' });
-		const paletteBtns = new Map<string, HTMLButtonElement>();
-		for (const palette of COVER_PALETTES) {
-			const name = t(paletteKeys[palette.id] ?? 'coverGenPalette');
-			const btn = paletteRow.createEl('button', {
-				cls: 'notia-gen-palette-btn',
+		// Two random actions: cross-family "Random all" and in-family
+		// "Same type" (keeps the family, re-rolls style/colour/params).
+		const randomRow = pane.createDiv({ cls: 'notia-gen-random' });
+		const randomAnyBtn = randomRow.createEl('button', {
+			cls: 'notia-gen-shuffle',
+			attr: {
+				type: 'button',
+				'aria-label': t('coverGenRandomAny'),
+				title: t('coverGenRandomAny'),
+			},
+		});
+		setIcon(randomAnyBtn.createSpan({ cls: 'notia-gen-btn-icon' }), 'shuffle');
+		randomAnyBtn.createSpan({ text: t('coverGenRandomAny') });
+		const randomSameBtn = randomRow.createEl('button', {
+			cls: 'notia-gen-shuffle',
+			attr: {
+				type: 'button',
+				'aria-label': t('coverGenRandomSame'),
+				title: t('coverGenRandomSame'),
+			},
+		});
+		setIcon(randomSameBtn.createSpan({ cls: 'notia-gen-btn-icon' }), 'refresh-cw');
+		randomSameBtn.createSpan({ text: t('coverGenRandomSame') });
+		pane.createDiv({
+			cls: 'notia-gen-random-hint', text: t('coverGenRandomHint'),
+		});
+
+		// Style family cards.
+		pane.createDiv({ cls: 'notia-picker-label', text: t('coverGenType') });
+		const typeRow = pane.createDiv({ cls: 'notia-gen-types' });
+		const typeDefs: Array<{
+			family: CoverStyleFamily;
+			label: TranslationKey;
+			sub: TranslationKey;
+			sample: Partial<CoverGenParams>;
+		}> = [
+			{
+				family: 'solid', label: 'coverTypeSolid',
+				sub: 'coverTypeSolidSub',
+				sample: { style: 'solid-paper', palette: 'warm', color: '#d96f32' },
+			},
+			{
+				family: 'gradient', label: 'coverTypeGradient',
+				sub: 'coverTypeGradientSub',
+				sample: { style: 'grad-aurora', palette: 'dusk', amp: 40, scale: 90 },
+			},
+			{
+				family: 'mix', label: 'coverTypeMix',
+				sub: 'coverTypeMixSub',
+				sample: {
+					style: 'mix-blocks', palette: 'sea', amp: 40, scale: 90, colors: 3,
+				},
+			},
+			{
+				family: 'generate', label: 'coverTypeGenerate',
+				sub: 'coverTypeGenerateSub',
+				sample: { style: 'hills', palette: 'mist', amp: 65, scale: 120 },
+			},
+		];
+		const typeBtns: Array<{
+			family: CoverStyleFamily; btn: HTMLButtonElement;
+		}> = [];
+		for (const def of typeDefs) {
+			const btn = typeRow.createEl('button', {
+				cls: 'notia-gen-type-btn',
 				attr: {
-					type: 'button', 'aria-pressed': 'false',
-					'aria-label': name, title: name,
+					type: 'button',
+					'aria-pressed': 'false',
+					title: `${t(def.label)} — ${t(def.sub)}`,
 				},
 			});
-			btn.setAttribute('style',
-				`background: linear-gradient(135deg, ${palette.bg} 0 34%, `
-				+ `${palette.c[1]} 34% 67%, ${palette.c[3]} 67% 100%)`);
+			const img = btn.createEl('img', {
+				cls: 'notia-gen-type-thumb',
+				attr: { alt: '', draggable: 'false' },
+			});
+			img.src = coverSwatchDataUri({
+				...params,
+				...def.sample,
+				seed: `type-${def.family}`,
+				pos: 'none', font: 'sans', tcolor: 'auto',
+				tsize: 64, tspace: 2, pill: false, shadow: true,
+				title: '', sub: '', grain: false, vignette: false,
+				shiftX: 0, shiftY: 0, orbX: -1, orbY: -1, orb: true,
+			});
+			btn.createSpan({
+				cls: 'notia-gen-type-name', text: t(def.label),
+			});
+			btn.createSpan({
+				cls: 'notia-gen-type-sub', text: t(def.sub),
+			});
+			btn.addEventListener('click', () => selectFamily(def.family));
+			typeBtns.push({ family: def.family, btn });
+		}
+
+		// Style / texture grid (rebuilt per family).
+		const styleLabelEl = pane.createDiv({ cls: 'notia-picker-label' });
+		const styleRow = pane.createDiv({ cls: 'notia-gen-styles' });
+		const styleBtns = new Map<CoverStyle, HTMLButtonElement>();
+		const styleThumbs = new Map<CoverStyle, HTMLImageElement>();
+
+		// Palette row (adapts to the active family).
+		const paletteSection = pane.createDiv({
+			cls: 'notia-gen-palette-section',
+		});
+		const paletteLabel = paletteSection.createDiv({
+			cls: 'notia-picker-label',
+		});
+		const paletteRow = paletteSection.createDiv({
+			cls: 'notia-gen-palettes',
+		});
+		const paletteBtns = new Map<string, HTMLButtonElement>();
+
+		// Distinct solid colours (replaces the palette row in solid).
+		const solidSection = pane.createDiv({
+			cls: 'notia-gen-solid-section',
+		});
+		solidSection.createDiv({
+			cls: 'notia-picker-label', text: t('coverGenColor'),
+		});
+		const solidRow = solidSection.createDiv({
+			cls: 'notia-gen-colors',
+		});
+		const solidBtns = new Map<string, HTMLButtonElement>();
+
+		// Mix colour count (2 or 3).
+		const countRow = pane.createDiv({ cls: 'notia-gen-count-row' });
+		countRow.createSpan({
+			cls: 'notia-gen-count-label', text: t('coverGenColorCount'),
+		});
+		const countSeg = countRow.createDiv({
+			cls: 'notia-gen-count-seg', attr: { role: 'group' },
+		});
+		const countBtns: Array<{ count: 2 | 3; btn: HTMLButtonElement }> = [];
+		for (const count of [2, 3] as const) {
+			const btn = countSeg.createEl('button', {
+				cls: 'notia-gen-count-btn',
+				text: t(count === 2 ? 'coverGenColorTwo' : 'coverGenColorThree'),
+				attr: { type: 'button', 'aria-pressed': 'false' },
+			});
 			btn.addEventListener('click', () => {
-				params.palette = palette.id;
-				params.custom = null;
-				syncPressed();
-				syncCustomInputs();
+				if (params.colors === count) return;
+				params.colors = count;
+				syncCountActive();
+				renderPaletteSection();
+				renderStyleThumbsNow();
+				renderTuneRows();
 				emit();
 				renderPreview();
-				renderThumbsSoon();
 			});
-			paletteBtns.set(palette.id, btn);
+			countBtns.push({ count, btn });
 		}
-		const customRow = pane.createDiv({ cls: 'notia-gen-custom' });
-		const colorInputs: Record<'bg' | 'main' | 'accent', HTMLInputElement> =
-			{} as Record<'bg' | 'main' | 'accent', HTMLInputElement>;
-		const colorFields: ['bg' | 'main' | 'accent', TranslationKey][] = [
-			['bg', 'coverGenCustomBg'],
-			['main', 'coverGenCustomMain'],
-			['accent', 'coverGenCustomAccent'],
-		];
-		for (const [field, label] of colorFields) {
-			const wrap = customRow.createEl('label', { cls: 'notia-gen-color' });
-			const input = wrap.createEl('input', {
-				cls: 'notia-gen-color-input',
-				attr: { type: 'color', 'aria-label': t(label) },
-			});
-			wrap.createSpan({ text: t(label) });
-			colorInputs[field] = input;
-			input.addEventListener('input', () => {
-				params.palette = 'custom';
-				params.custom = {
-					bg: colorInputs.bg.value,
-					main: colorInputs.main.value,
-					accent: colorInputs.accent.value,
-				};
-				syncPressed();
-				emit();
-				renderPreview();
-				renderThumbsSoon();
-			});
+
+		const tuneWrap = pane.createDiv({ cls: 'notia-gen-tune' });
+		interface TuneRow {
+			key: 'amp' | 'scale';
+			levels: readonly number[];
+			btns: HTMLButtonElement[];
 		}
-		const syncCustomInputs = (): void => {
-			const palette = resolvePalette(params);
-			colorInputs.bg.value = palette.bg;
-			colorInputs.main.value = palette.c[1];
-			colorInputs.accent.value = palette.c[3];
-		};
-		const syncPressed = (): void => {
-			for (const [style, btn] of styleBtns) {
-				btn.setAttribute('aria-pressed', String(style === params.style));
-				btn.toggleClass('is-active', style === params.style);
+		let tuneRows: TuneRow[] = [];
+
+		const paletteDotBackground = (
+			palette: CoverPalette, family: CoverStyleFamily,
+		): string => {
+			if (family === 'gradient') {
+				const ramp = coverPaletteRamp(palette);
+				return 'linear-gradient(135deg, ' + ramp.map((col, i) =>
+					`${col} ${Math.round(i / Math.max(1, ramp.length - 1) * 100)}%`).join(', ') + ')';
 			}
+			if (family === 'mix') {
+				const cols = coverMixColors(palette, params.colors);
+				return 'linear-gradient(135deg, ' + cols.map((col, i) =>
+					`${col} ${Math.round(i / cols.length * 100)}% ${Math.round((i + 1) / cols.length * 100)}%`).join(', ') + ')';
+			}
+			return `linear-gradient(135deg, ${palette.bg} 0 34%, `
+				+ `${palette.c[1]} 34% 67%, ${palette.c[3]} 67% 100%)`;
+		};
+
+		const styleThumbParams = (style: CoverStyle): CoverGenParams => {
+			const family = currentFamily();
+			const base: CoverGenParams = {
+				...params,
+				style,
+				seed: `style-thumb-${style}`,
+				pos: 'none', title: '', sub: '',
+				grain: false, vignette: false,
+				shiftX: 0, shiftY: 0, orbX: -1, orbY: -1,
+			};
+			if (family === 'generate') {
+				base.amp = 65;
+				base.scale = 120;
+			} else if (family !== 'solid') {
+				base.amp = 40;
+				base.scale = 90;
+			}
+			return base;
+		};
+		const renderStyleThumbsNow = (): void => {
+			for (const [style, img] of styleThumbs) {
+				img.src = coverSwatchDataUri(styleThumbParams(style));
+			}
+		};
+		const syncStyleActive = (): void => {
+			for (const [style, btn] of styleBtns) {
+				const active = style === params.style;
+				btn.setAttribute('aria-pressed', String(active));
+				btn.toggleClass('is-active', active);
+			}
+		};
+		const renderStyleGrid = (): void => {
+			const family = currentFamily();
+			styleRow.empty();
+			styleBtns.clear();
+			styleThumbs.clear();
+			styleRow.toggleClass('is-many', family === 'generate');
+			styleRow.toggleClass('is-fourth', family !== 'generate');
+			styleLabelEl.setText(t(family === 'solid'
+				? 'coverGenTexture' : 'coverGenStyle'));
+			for (const style of familyStyles[family]) {
+				const btn = styleRow.createEl('button', {
+					cls: 'notia-gen-style-btn',
+					attr: { type: 'button', 'aria-pressed': 'false' },
+				});
+				if (newStyleIds.includes(style)) btn.addClass('is-new');
+				const img = btn.createEl('img', {
+					cls: 'notia-gen-style-thumb',
+					attr: { alt: '', draggable: 'false' },
+				});
+				btn.createSpan({
+					cls: 'notia-gen-style-name', text: t(styleKeys[style]),
+				});
+				btn.toggleClass('is-active', style === params.style);
+				btn.setAttribute('aria-pressed', String(style === params.style));
+				btn.addEventListener('click', () => {
+					if (params.style === style) return;
+					params.style = style;
+					params.shiftX = 0;
+					params.shiftY = 0;
+					params.orbX = -1;
+					params.orbY = -1;
+					syncStyleActive();
+					syncDragUi();
+					renderTuneRows();
+					emit();
+					renderPreview();
+				});
+				styleBtns.set(style, btn);
+				styleThumbs.set(style, img);
+			}
+			renderStyleThumbsNow();
+		};
+
+		const syncTypeActive = (): void => {
+			const family = currentFamily();
+			for (const { family: fam, btn } of typeBtns) {
+				const active = fam === family;
+				btn.setAttribute('aria-pressed', String(active));
+				btn.toggleClass('is-active', active);
+			}
+		};
+		const syncPaletteActive = (): void => {
 			for (const [id, btn] of paletteBtns) {
-				const active = params.palette === id;
+				const active = id === params.palette;
+				btn.setAttribute('aria-pressed', String(active));
+				btn.toggleClass('is-active', active);
+			}
+		};
+		const renderPaletteSection = (): void => {
+			const family = currentFamily();
+			paletteRow.empty();
+			paletteBtns.clear();
+			if (family === 'solid') {
+				paletteSection.addClass('is-hidden');
+				return;
+			}
+			paletteSection.removeClass('is-hidden');
+			paletteLabel.setText(family === 'gradient'
+				? t('coverGenGradientPalette')
+				: (family === 'mix'
+					? t('coverGenMixPalette', { count: String(params.colors) })
+					: t('coverGenPalette')));
+			for (const palette of COVER_PALETTES) {
+				const name = t(paletteKeys[palette.id] ?? 'coverGenPalette');
+				const btn = paletteRow.createEl('button', {
+					cls: 'notia-gen-palette-btn',
+					attr: {
+						type: 'button', 'aria-pressed': 'false',
+						'aria-label': name, title: name,
+					},
+				});
+				btn.setAttribute('style',
+					`background: ${paletteDotBackground(palette, family)}`);
+				const active = palette.id === params.palette;
+				btn.toggleClass('is-active', active);
+				btn.setAttribute('aria-pressed', String(active));
+				btn.addEventListener('click', () => {
+					if (params.palette === palette.id && !params.custom) return;
+					params.palette = palette.id;
+					params.custom = null;
+					syncPaletteActive();
+					renderStyleThumbsNow();
+					renderTuneRows();
+					emit();
+					renderPreview();
+				});
+				paletteBtns.set(palette.id, btn);
+			}
+		};
+
+		const syncSolidActive = (): void => {
+			for (const [color, btn] of solidBtns) {
+				const active = color === params.color;
+				btn.setAttribute('aria-pressed', String(active));
+				btn.toggleClass('is-active', active);
+			}
+		};
+		const renderSolidSection = (): void => {
+			if (currentFamily() !== 'solid') {
+				solidSection.addClass('is-hidden');
+				return;
+			}
+			solidSection.removeClass('is-hidden');
+			solidRow.empty();
+			solidBtns.clear();
+			for (const color of solidColors) {
+				const btn = solidRow.createEl('button', {
+					cls: 'notia-gen-color-btn',
+					attr: {
+						type: 'button', 'aria-label': color, title: color,
+						'aria-pressed': String(color === params.color),
+					},
+				});
+				btn.setAttribute('style', `background: ${color}`);
+				btn.toggleClass('is-active', color === params.color);
+				btn.addEventListener('click', () => {
+					if (params.color === color) return;
+					params.color = color;
+					syncSolidActive();
+					renderStyleThumbsNow();
+					emit();
+					renderPreview();
+				});
+				solidBtns.set(color, btn);
+			}
+		};
+
+		const syncCountActive = (): void => {
+			countRow.toggleClass('is-hidden', currentFamily() !== 'mix');
+			for (const { count, btn } of countBtns) {
+				const active = count === params.colors;
 				btn.setAttribute('aria-pressed', String(active));
 				btn.toggleClass('is-active', active);
 			}
 		};
 
-		// Sliders / chips / toggles, shared builders.
-		const syncs: (() => void)[] = [];
-		type SliderKey = 'density' | 'amp' | 'scale' | 'shiftX' | 'shiftY'
-			| 'radius' | 'tsize' | 'tspace';
-		const addSlider = (
-			parent: HTMLElement, key: SliderKey, label: TranslationKey,
-			min: number, max: number, unit = '',
-		): void => {
-			const row = parent.createDiv({ cls: 'notia-gen-slider-row' });
-			row.createSpan({ cls: 'notia-gen-slider-label', text: t(label) });
-			const input = row.createEl('input', {
-				cls: 'notia-gen-slider',
-				attr: {
-					type: 'range', min: String(min), max: String(max),
-					step: '1', 'aria-label': t(label),
+		const tuneRowSpecs = (family: CoverStyleFamily): Array<{
+			key: 'amp' | 'scale'; label: TranslationKey;
+			labels: TranslationKey[]; levels: readonly number[];
+		}> => {
+			if (family === 'gradient') {
+				return [
+					{
+						key: 'amp', label: 'coverGenTransition',
+						labels: transitionLabels, levels: curveLevels,
+					},
+					{
+						key: 'scale', label: 'coverGenRange',
+						labels: sizeLabels, levels: sizeLevels,
+					},
+				];
+			}
+			if (family === 'mix') {
+				return [
+					{
+						key: 'amp', label: 'coverGenShape',
+						labels: shapeLabels, levels: curveLevels,
+					},
+					{
+						key: 'scale', label: 'coverGenSize',
+						labels: sizeLabels, levels: sizeLevels,
+					},
+				];
+			}
+			return [
+				{
+					key: 'amp', label: 'coverGenCurve',
+					labels: curveLabels, levels: curveLevels,
 				},
-			});
-			const value = row.createSpan({ cls: 'notia-gen-slider-value' });
-			const sync = (): void => {
-				input.value = String(params[key]);
-				value.setText(`${params[key]}${unit}`);
-				const pct = (params[key] - min) / (max - min) * 100;
-				input.setAttribute('style', `--notia-gen-fill: ${pct}%`);
-			};
-			input.addEventListener('input', () => {
-				params[key] = Number(input.value);
-				value.setText(`${params[key]}${unit}`);
-				const pct = (params[key] - min) / (max - min) * 100;
-				input.setAttribute('style', `--notia-gen-fill: ${pct}%`);
-				emit();
-				renderPreview();
-			});
-			syncs.push(sync);
-			sync();
+				{
+					key: 'scale', label: 'coverGenSize',
+					labels: sizeLabels, levels: sizeLevels,
+				},
+			];
 		};
-		const addChips = <T extends string>(
-			parent: HTMLElement, label: TranslationKey,
-			options: { value: T; label: string }[],
-			get: () => T, set: (value: T) => void,
-		): void => {
-			const row = parent.createDiv({ cls: 'notia-gen-chip-row' });
-			row.createSpan({ cls: 'notia-gen-chip-label', text: t(label) });
-			const chips = row.createDiv({ cls: 'notia-gen-chips' });
-			const btns = new Map<T, HTMLButtonElement>();
-			const sync = (): void => {
-				for (const [value, btn] of btns) {
-					btn.setAttribute('aria-pressed', String(value === get()));
-					btn.toggleClass('is-active', value === get());
-				}
-			};
-			for (const option of options) {
-				const btn = chips.createEl('button', {
-					cls: 'notia-gen-chip', text: option.label,
-					attr: { type: 'button', 'aria-pressed': 'false' },
+		const syncTuneActive = (): void => {
+			for (const row of tuneRows) {
+				const current = row.key === 'amp' ? params.amp : params.scale;
+				const activeIdx = nearestIndex(row.levels, current);
+				row.btns.forEach((btn, index) => {
+					const active = index === activeIdx;
+					btn.setAttribute('aria-pressed', String(active));
+					btn.toggleClass('is-active', active);
 				});
-				btn.addEventListener('click', () => {
-					set(option.value);
-					sync();
-					emit();
-					renderPreview();
+			}
+		};
+		const renderTuneRows = (): void => {
+			const family = currentFamily();
+			tuneWrap.empty();
+			tuneRows = [];
+			if (family === 'solid') {
+				tuneWrap.addClass('is-hidden');
+				return;
+			}
+			tuneWrap.removeClass('is-hidden');
+			for (const spec of tuneRowSpecs(family)) {
+				const row = tuneWrap.createDiv({
+					cls: 'notia-gen-tune-row',
 				});
-				btns.set(option.value, btn);
+				row.createDiv({
+					cls: 'notia-gen-tune-label', text: t(spec.label),
+				});
+				const opts = row.createDiv({
+					cls: 'notia-gen-tune-options',
+				});
+				const btns: HTMLButtonElement[] = [];
+				spec.labels.forEach((labelKey, index) => {
+					const btn = opts.createEl('button', {
+						cls: 'notia-gen-tune-btn',
+						attr: {
+							type: 'button', 'aria-pressed': 'false',
+							'aria-label': `${t(spec.label)}: ${t(labelKey)}`,
+							title: t(labelKey),
+						},
+					});
+					const img = btn.createEl('img', {
+						cls: 'notia-gen-tune-thumb',
+						attr: { alt: '', draggable: 'false' },
+					});
+					const swParams: CoverGenParams = {
+						...params,
+						orb: coverStyleHasOrb(params.style) ? params.orb : false,
+						orbX: -1, orbY: -1,
+						shiftX: 0, shiftY: 0, pos: 'none',
+						title: '', sub: '', grain: false, vignette: false,
+					};
+					if (spec.key === 'amp') {
+						swParams.amp = spec.levels[index] ?? params.amp;
+					} else {
+						swParams.scale = spec.levels[index] ?? params.scale;
+					}
+					img.src = coverSwatchDataUri(swParams);
+					btn.createSpan({
+						cls: 'notia-gen-tune-name', text: t(labelKey),
+					});
+					btn.addEventListener('click', () => {
+						if (spec.key === 'amp') {
+							params.amp = spec.levels[index] ?? params.amp;
+						} else {
+							params.scale = spec.levels[index] ?? params.scale;
+						}
+						syncTuneActive();
+						emit();
+						renderPreview();
+					});
+					btns.push(btn);
+				});
+				tuneRows.push({ key: spec.key, levels: spec.levels, btns });
 			}
-			syncs.push(sync);
-			sync();
+			syncTuneActive();
 		};
-		const addToggle = (
-			parent: HTMLElement, label: TranslationKey,
-			get: () => boolean, set: (value: boolean) => void,
-			after?: () => void,
+
+		function selectFamily(family: CoverStyleFamily): void {
+			if (currentFamily() === family) return;
+			const styles = familyStyles[family];
+			params.style = styles[0] ?? params.style;
+			params.shiftX = 0;
+			params.shiftY = 0;
+			params.orbX = -1;
+			params.orbY = -1;
+			syncTypeActive();
+			renderStyleGrid();
+			renderPaletteSection();
+			renderSolidSection();
+			syncCountActive();
+			renderTuneRows();
+			syncDragUi();
+			emit();
+			renderPreviewNow();
+		}
+
+		const randomizeInFamily = (
+			family: CoverStyleFamily, avoidCurrent: boolean,
 		): void => {
-			const row = parent.createEl('label', { cls: 'notia-gen-toggle' });
-			row.createSpan({ text: t(label) });
-			const input = row.createEl('input', {
-				cls: 'notia-gen-toggle-input',
-				attr: { type: 'checkbox', 'aria-label': t(label) },
-			});
-			const sync = (): void => { input.checked = get(); };
-			input.addEventListener('change', () => {
-				set(input.checked);
-				emit();
-				renderPreview();
-				after?.();
-			});
-			syncs.push(sync);
-			sync();
-		};
-
-		const sliders = pane.createDiv({ cls: 'notia-gen-sliders' });
-		addSlider(sliders, 'density', 'coverGenDensity', 1, 10);
-		addSlider(sliders, 'amp', 'coverGenAmp', 0, 100);
-		addSlider(sliders, 'scale', 'coverGenScale', 50, 180, '%');
-
-		// Fine-tune, folded by default.
-		const moreBtn = pane.createEl('button', {
-			cls: 'notia-gen-more',
-			attr: { type: 'button', 'aria-expanded': 'false' },
-		});
-		moreBtn.createSpan({ text: t('coverGenMore') });
-		setIcon(moreBtn.createSpan({ cls: 'notia-gen-more-icon' }),
-			'chevron-down');
-		const morePane = pane.createDiv({ cls: 'notia-gen-more-pane is-hidden' });
-		moreBtn.addEventListener('click', () => {
-			const open = morePane.hasClass('is-hidden');
-			morePane.toggleClass('is-hidden', !open);
-			moreBtn.setAttribute('aria-expanded', String(open));
-		});
-		const moreSliders = morePane.createDiv({ cls: 'notia-gen-sliders' });
-		addSlider(moreSliders, 'shiftX', 'coverGenShiftX', -50, 50);
-		addSlider(moreSliders, 'shiftY', 'coverGenShiftY', -50, 50);
-		addChips<CoverRatio>(morePane, 'coverGenRatio', [
-			{ value: 'cover', label: '2.5:1' },
-			{ value: 'wide', label: '3:1' },
-			{ value: '169', label: '16:9' },
-			{ value: '43', label: '4:3' },
-			{ value: '11', label: '1:1' },
-		], () => params.ratio, (value) => { params.ratio = value; });
-		const radiusSliders = morePane.createDiv({ cls: 'notia-gen-sliders' });
-		addSlider(radiusSliders, 'radius', 'coverGenRadius', 0, 60);
-		addToggle(morePane, 'coverGenGrain',
-			() => params.grain, (value) => { params.grain = value; });
-		addToggle(morePane, 'coverGenVignette',
-			() => params.vignette, (value) => { params.vignette = value; });
-		addToggle(morePane, 'coverGenOrb',
-			() => params.orb, (value) => { params.orb = value; },
-			renderThumbsSoon);
-
-		// Title overlay, off by default, folded until switched on.
-		const titleRow = pane.createEl('label', { cls: 'notia-gen-toggle' });
-		titleRow.createSpan({ text: t('coverGenTitle') });
-		const titleToggle = titleRow.createEl('input', {
-			cls: 'notia-gen-toggle-input',
-			attr: { type: 'checkbox', 'aria-label': t('coverGenTitle') },
-		});
-		const titlePane = pane.createDiv({ cls: 'notia-gen-title-pane' });
-		const titleInput = titlePane.createEl('input', {
-			cls: 'notia-modal-input',
-			attr: {
-				type: 'text', maxlength: '40',
-				placeholder: t('coverGenTitlePlaceholder'),
-				'aria-label': t('coverGenTitlePlaceholder'),
-			},
-		});
-		titleInput.value = params.title;
-		const subInput = titlePane.createEl('input', {
-			cls: 'notia-modal-input',
-			attr: {
-				type: 'text', maxlength: '60',
-				placeholder: t('coverGenSubPlaceholder'),
-				'aria-label': t('coverGenSubPlaceholder'),
-			},
-		});
-		subInput.value = params.sub;
-		titleInput.addEventListener('input', () => {
-			params.title = titleInput.value;
-			emit();
-			renderPreview();
-		});
-		subInput.addEventListener('input', () => {
-			params.sub = subInput.value;
-			emit();
-			renderPreview();
-		});
-		addChips<CoverTitlePos>(titlePane, 'coverGenPos', [
-			{ value: 'bl', label: t('coverGenPosBl') },
-			{ value: 'tl', label: t('coverGenPosTl') },
-			{ value: 'c', label: t('coverGenPosC') },
-			{ value: 'br', label: t('coverGenPosBr') },
-		], () => params.pos, (value) => {
-			params.pos = value;
-			lastPos = value;
-		});
-		addChips<CoverFont>(titlePane, 'coverGenFont', [
-			{ value: 'sans', label: t('coverGenFontSans') },
-			{ value: 'serif', label: t('coverGenFontSerif') },
-			{ value: 'mono', label: t('coverGenFontMono') },
-		], () => params.font, (value) => { params.font = value; });
-		addChips<CoverTitleColor>(titlePane, 'coverGenTextColor', [
-			{ value: 'auto', label: t('coverGenColorAuto') },
-			{ value: 'white', label: t('coverGenColorWhite') },
-			{ value: 'dark', label: t('coverGenColorDark') },
-			{ value: 'accent', label: t('coverGenColorAccent') },
-		], () => params.tcolor, (value) => { params.tcolor = value; });
-		const titleSliders = titlePane.createDiv({ cls: 'notia-gen-sliders' });
-		addSlider(titleSliders, 'tsize', 'coverGenTextSize', 28, 120);
-		addSlider(titleSliders, 'tspace', 'coverGenTextSpace', -2, 16);
-		addToggle(titlePane, 'coverGenPill',
-			() => params.pill, (value) => { params.pill = value; });
-		addToggle(titlePane, 'coverGenShadow',
-			() => params.shadow, (value) => { params.shadow = value; });
-		const syncTitle = (): void => {
-			const on = params.pos !== 'none';
-			titleToggle.checked = on;
-			titlePane.toggleClass('is-hidden', !on);
-		};
-		titleToggle.addEventListener('change', () => {
-			if (titleToggle.checked) {
-				params.pos = lastPos;
-				if (!params.title) {
-					params.title = this.file.basename;
-					titleInput.value = params.title;
-				}
-			} else {
-				if (params.pos !== 'none') lastPos = params.pos;
-				params.pos = 'none';
-			}
-			syncTitle();
-			for (const sync of syncs) sync();
-			emit();
-			renderPreview();
-		});
-		syncTitle();
-
-		// Seed + shuffle wiring.
-		seedInput.addEventListener('input', () => {
-			params.seed = seedInput.value;
-			emit();
-			renderPreview();
-			renderThumbsSoon();
-		});
-		const randomSeed = (): string =>
-			String(Math.floor(Math.random() * 999999));
-		diceBtn.addEventListener('click', () => {
+			const styles = familyStyles[family];
+			params.style = avoidCurrent
+				? pickOther(styles, params.style)
+				: pickRandom(styles);
 			params.seed = randomSeed();
-			seedInput.value = params.seed;
-			emit();
-			renderPreview();
-			renderThumbsSoon();
-		});
-		shuffleBtn.addEventListener('click', () => {
-			params.style = COVER_STYLES[
-				Math.floor(Math.random() * COVER_STYLES.length)
-			] ?? params.style;
-			params.palette = COVER_PALETTES[
-				Math.floor(Math.random() * COVER_PALETTES.length)
-			]?.id ?? params.palette;
+			params.shiftX = 0;
+			params.shiftY = 0;
+			params.orbX = -1;
+			params.orbY = -1;
+			if (family === 'solid') {
+				params.color = avoidCurrent
+					? pickOther(solidColors, params.color)
+					: pickRandom(solidColors);
+				return;
+			}
+			const paletteIds = COVER_PALETTES.map((palette) => palette.id);
+			params.palette = avoidCurrent
+				? pickOther(paletteIds, params.palette)
+				: pickRandom(paletteIds);
 			params.custom = null;
-			params.density = 2 + Math.floor(Math.random() * 8);
-			params.amp = 25 + Math.floor(Math.random() * 70);
-			params.scale = 75 + Math.round(Math.random() * 70);
-			params.shiftX = Math.round((Math.random() - 0.5) * 36);
-			params.shiftY = Math.round((Math.random() - 0.5) * 36);
-			params.seed = randomSeed();
-			seedInput.value = params.seed;
-			syncPressed();
-			syncCustomInputs();
-			for (const sync of syncs) sync();
+			params.amp = pickRandom(curveLevels);
+			params.scale = pickRandom(sizeLevels);
+			params.density = 2 + Math.floor(Math.random() * 9);
+			if (family === 'mix') {
+				params.colors = avoidCurrent
+					? (params.colors === 2 ? 3 : 2)
+					: pickRandom([2, 3] as const);
+			}
+		};
+		const refreshAfterRandom = (familyChanged: boolean): void => {
+			if (familyChanged) {
+				syncTypeActive();
+				renderStyleGrid();
+				renderPaletteSection();
+				renderSolidSection();
+			} else {
+				syncStyleActive();
+				renderStyleThumbsNow();
+				renderPaletteSection();
+				renderSolidSection();
+			}
+			syncCountActive();
+			renderTuneRows();
+			syncDragUi();
 			emit();
-			renderPreview();
-			renderThumbsSoon();
+			renderPreviewNow();
+		};
+		randomAnyBtn.addEventListener('click', () => {
+			const families: CoverStyleFamily[] = [
+				'solid', 'gradient', 'mix', 'generate',
+			];
+			const before = currentFamily();
+			const next = pickRandom(families);
+			randomizeInFamily(next, false);
+			refreshAfterRandom(next !== before);
+		});
+		randomSameBtn.addEventListener('click', () => {
+			const family = currentFamily();
+			randomizeInFamily(family, true);
+			refreshAfterRandom(false);
 		});
 
-		syncPressed();
-		syncCustomInputs();
+		syncTypeActive();
+		renderStyleGrid();
+		renderPaletteSection();
+		renderSolidSection();
+		syncCountActive();
+		renderTuneRows();
+		syncDragUi();
 		renderPreviewNow();
-		renderThumbsNow();
 		emit();
 		return () => {
 			if (raf) win.cancelAnimationFrame(raf);
-			win.clearTimeout(thumbTimer);
 		};
 	}
+
 	/**
 	 * ✨ Auto-pick row at the top of the picker: asks the user's
 	 * configured model, shows top candidates, tap writes. Greyed
@@ -3990,9 +4378,16 @@ class ValueModal extends Modal {
 		const t = (key: TranslationKey) => plugin.t(key);
 		const row = contentEl.createDiv({ cls: 'notia-auto-emoji-row' });
 		const btn = row.createEl('button', {
-			cls: 'notia-auto-emoji-btn', text: t('autoEmoji'),
+			cls: 'notia-auto-emoji-btn',
 			attr: { type: 'button', title: t('autoEmojiTip') },
 		});
+		const setBtnLabel = (label: string): void => {
+			btn.empty();
+			const icon = btn.createSpan({ cls: 'notia-auto-emoji-icon' });
+			setIcon(icon, 'smile-plus');
+			btn.createSpan({ cls: 'notia-auto-emoji-label', text: label });
+		};
+		setBtnLabel(t('autoEmoji'));
 		const result = row.createDiv({ cls: 'notia-auto-emoji-result' });
 		if (!plugin.autoEmojiConfigured()) {
 			btn.disabled = true;
@@ -4050,7 +4445,7 @@ class ValueModal extends Modal {
 				await plugin.saveSettings();
 			}
 			btn.disabled = true;
-			btn.setText(t('autoEmojiPicking'));
+			setBtnLabel(t('autoEmojiPicking'));
 			result.empty();
 			try {
 				const picks = await plugin.pickEmojiForFile(this.file);
@@ -4094,7 +4489,7 @@ class ValueModal extends Modal {
 				});
 			} finally {
 				btn.disabled = false;
-				btn.setText(t('autoEmoji'));
+				setBtnLabel(t('autoEmoji'));
 			}
 		};
 		btn.addEventListener('click', () => void run());
@@ -4218,7 +4613,7 @@ class ValueModal extends Modal {
 			});
 			chip.toggleClass('is-active', key === active);
 			chip.setAttribute('aria-selected', String(key === active));
-			chip.addEventListener('click', () => {
+			chip.addEventListener('click', (ev) => {
 				active = key;
 				search.value = '';
 				chips.querySelectorAll('.notia-emoji-chip')
@@ -4228,6 +4623,9 @@ class ValueModal extends Modal {
 					});
 				chip.addClass('is-active');
 				chip.setAttribute('aria-selected', 'true');
+				// Pointer clicks shouldn't leave a keyboard focus ring
+				// stuck around the selected pill.
+				if ((ev as MouseEvent).detail > 0) chip.blur();
 				render(true);
 			});
 		}

@@ -11,11 +11,50 @@
 // parameter string reaches the SVG unescaped, so a hand-edited or
 // hostile frontmatter value cannot inject markup.
 
+import { drawExtraCover } from './cover-extra.ts';
+
+export const LEGACY_COVER_STYLES = [
+	'hills', 'waves', 'contour', 'arch', 'night', 'ridge', 'flow',
+	'dots', 'blobs', 'gradient', 'grid', 'bauhaus', 'plaid', 'terrazzo',
+] as const;
+export const COVER_SOLID_STYLES = [
+	'solid-flat', 'solid-paper', 'solid-grain',
+] as const;
+export const COVER_GRADIENT_STYLES = [
+	'grad-linear', 'grad-radial', 'grad-aurora', 'grad-beam',
+] as const;
+export const COVER_MIX_STYLES = [
+	'mix-split', 'mix-blocks', 'mix-bands', 'mix-overlap',
+] as const;
+export const COVER_NEW_GENERATED_STYLES = [
+	'layers', 'horizon', 'atlas', 'louver', 'fold', 'riso',
+	'brutal', 'collage', 'skyline', 'grove',
+] as const;
 export const COVER_STYLES = [
-	'hills', 'waves', 'contour', 'arch', 'night', 'dots',
-	'ridge', 'blobs', 'gradient', 'grid', 'bauhaus', 'flow',
+	...LEGACY_COVER_STYLES,
+	...COVER_SOLID_STYLES,
+	...COVER_GRADIENT_STYLES,
+	...COVER_MIX_STYLES,
+	...COVER_NEW_GENERATED_STYLES,
 ] as const;
 export type CoverStyle = (typeof COVER_STYLES)[number];
+export type CoverStyleFamily = 'solid' | 'gradient' | 'mix' | 'generate';
+
+/** Which cover-picker family a style belongs to. Legacy landscape /
+ * pattern styles are all part of the generative family. */
+export function coverStyleFamily(style: CoverStyle): CoverStyleFamily {
+	if ((COVER_SOLID_STYLES as readonly string[]).includes(style)) return 'solid';
+	if ((COVER_GRADIENT_STYLES as readonly string[]).includes(style)) return 'gradient';
+	if ((COVER_MIX_STYLES as readonly string[]).includes(style)) return 'mix';
+	return 'generate';
+}
+
+/** Only the landscape / celestial styles carry a sun/moon disc;
+ * dragging the preview moves that disc for these, and the whole
+ * pattern for every other draggable style. */
+export function coverStyleHasOrb(style: CoverStyle): boolean {
+	return style === 'hills' || style === 'night' || style === 'skyline';
+}
 
 export interface CoverPalette {
 	id: string;
@@ -82,6 +121,9 @@ export interface CoverGenParams {
 	grain: boolean;
 	vignette: boolean;
 	orb: boolean; // sun / moon
+	/** Sun/moon centre in percent of the banner; -1 = auto. */
+	orbX: number; // -1 or 0–100
+	orbY: number; // -1 or 0–100
 	pos: CoverTitlePos;
 	font: CoverFont;
 	tcolor: CoverTitleColor;
@@ -89,6 +131,10 @@ export interface CoverGenParams {
 	tspace: number; // -2–16
 	pill: boolean; // title backing plate
 	shadow: boolean;
+	/** Solid-colour fill (hex) for the solid-* styles. */
+	color: string;
+	/** Number of colours mixed by the mix-* styles (2 or 3). */
+	colors: 2 | 3;
 	title: string;
 	sub: string;
 }
@@ -97,8 +143,10 @@ export const DEFAULT_COVER_PARAMS: CoverGenParams = {
 	style: 'hills', palette: 'warm', custom: null, seed: 'lambda23',
 	density: 5, amp: 55, scale: 100, shiftX: 0, shiftY: 0,
 	ratio: 'cover', radius: 18, grain: false, vignette: false, orb: true,
+	orbX: -1, orbY: -1,
 	pos: 'none', font: 'sans', tcolor: 'auto',
 	tsize: 64, tspace: 2, pill: false, shadow: true,
+	color: '#d96f32', colors: 3,
 	title: '', sub: '',
 };
 
@@ -162,6 +210,11 @@ export function clampCoverParams(params: CoverGenParams): CoverGenParams {
 	p.grain = !!p.grain;
 	p.vignette = !!p.vignette;
 	p.orb = !!p.orb;
+	for (const key of ['orbX', 'orbY'] as const) {
+		const value = Number(p[key]);
+		p[key] = Number.isFinite(value)
+			? clamp(Math.round(value), -1, 100) : -1;
+	}
 	if (!isOneOf(p.pos, ['bl', 'tl', 'c', 'br', 'none'] as const)) p.pos = 'none';
 	if (!COVER_FONTS.some((f) => f.id === p.font)) p.font = 'sans';
 	if (!isOneOf(p.tcolor, ['auto', 'white', 'dark', 'accent'] as const)) {
@@ -171,6 +224,9 @@ export function clampCoverParams(params: CoverGenParams): CoverGenParams {
 	p.tspace = clamp(Math.round(p.tspace) || 0, -2, 16);
 	p.pill = !!p.pill;
 	p.shadow = !!p.shadow;
+	p.color = typeof p.color === 'string' && HEX.test(p.color)
+		? p.color.toLowerCase() : DEFAULT_COVER_PARAMS.color;
+	p.colors = Number(p.colors) === 2 ? 2 : 3;
 	p.title = truncate(String(p.title ?? '').trim(), 40);
 	p.sub = truncate(String(p.sub ?? '').trim(), 60);
 	return p;
@@ -196,6 +252,8 @@ export function serializeGeneratedCover(params: CoverGenParams): string {
 		`grain=${p.grain ? 1 : 0}`,
 		`vignette=${p.vignette ? 1 : 0}`,
 		`orb=${p.orb ? 1 : 0}`,
+		...(p.orbX >= 0 ? [`orbX=${p.orbX}`] : []),
+		...(p.orbY >= 0 ? [`orbY=${p.orbY}`] : []),
 		`pos=${p.pos}`,
 		`font=${p.font}`,
 		`tcolor=${p.tcolor}`,
@@ -203,6 +261,8 @@ export function serializeGeneratedCover(params: CoverGenParams): string {
 		`tspace=${p.tspace}`,
 		`pill=${p.pill ? 1 : 0}`,
 		`shadow=${p.shadow ? 1 : 0}`,
+		...(p.style.startsWith('solid-') ? [`color=${p.color}`] : []),
+		...(p.style.startsWith('mix-') ? [`colors=${p.colors}`] : []),
 	];
 	if (p.title) parts.push(`title=${encodeURIComponent(p.title)}`);
 	if (p.sub) parts.push(`sub=${encodeURIComponent(p.sub)}`);
@@ -281,12 +341,14 @@ export function parseGeneratedCover(value: string): CoverGenParams | null {
 				break;
 			}
 			case 'density': case 'amp': case 'scale': case 'x': case 'y':
-			case 'radius': case 'tsize': case 'tspace': {
+			case 'radius': case 'tsize': case 'tspace':
+			case 'orbX': case 'orbY': {
 				const ranges: Record<string, [number, number, keyof CoverGenParams]> = {
 					density: [1, 10, 'density'], amp: [0, 100, 'amp'],
 					scale: [50, 180, 'scale'], x: [-50, 50, 'shiftX'],
 					y: [-50, 50, 'shiftY'], radius: [0, 60, 'radius'],
 					tsize: [28, 120, 'tsize'], tspace: [-2, 16, 'tspace'],
+					orbX: [-1, 100, 'orbX'], orbY: [-1, 100, 'orbY'],
 				};
 				const range = ranges[key];
 				if (!range) return null;
@@ -295,6 +357,14 @@ export function parseGeneratedCover(value: string): CoverGenParams | null {
 				(p[range[2]] as number) = num;
 				break;
 			}
+			case 'color':
+				if (!HEX.test(raw)) return null;
+				p.color = raw.toLowerCase();
+				break;
+			case 'colors':
+				if (raw !== '2' && raw !== '3') return null;
+				p.colors = raw === '2' ? 2 : 3;
+				break;
 			case 'ratio':
 				if (!COVER_RATIOS.some((r) => r.id === raw)) return null;
 				p.ratio = raw as CoverRatio;
@@ -412,14 +482,6 @@ function mulberry(seed: number): () => number {
 	};
 }
 
-function escapeXml(text: string): string {
-	return text
-		.replace(/&/g, '&amp;')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;')
-		.replace(/'/g, '&apos;');
-}
 
 function n(value: number): number {
 	return Math.round(value * 10) / 10;
@@ -447,30 +509,54 @@ function smooth(pts: Point[]): string {
 	return d;
 }
 
+/**
+ * Place the sun/moon disc inside the common visible band of the
+ * 5:1 banner and the page cover's real crops (narrow split pane to
+ * wide single pane), so a moved orb never disappears or leaves the
+ * SVG frame. The halo is soft-edged and bounded by the same margin.
+ */
+function orbPlacement(
+	x: number, y: number, coreR: number, haloMul: number,
+	W: number, H: number, orbX = -1, orbY = -1,
+): { x: number; y: number; r: number; outer: number } {
+	const r = clamp(coreR, 8, H * 0.24);
+	// Keep the disc inside the intersection of the real page-cover
+	// crops: down to ~400px-wide split panes (x) and a right sidebar
+	// hidden (~7:1, y), so a dragged orb cannot disappear on the page.
+	const xMin = W * 0.28 + r;
+	const xMax = W * 0.72 - r;
+	const yMin = H * 0.14 + r;
+	const yMax = H * 0.86 - r;
+	const wantX = orbX >= 0 ? W * orbX / 100 : x;
+	const wantY = orbY >= 0 ? H * orbY / 100 : y;
+	return {
+		x: clamp(wantX, xMin, xMax),
+		y: clamp(wantY, yMin, yMax),
+		r,
+		outer: r * haloMul,
+	};
+}
+
 // ─── Style generators: inner SVG markup ──────────────────────────────
 
 function generateInner(
 	p: CoverGenParams, palette: CoverPalette,
 	rng: () => number, W: number, H: number,
 ): string {
+	const extra = drawExtraCover(p, palette, rng, W, H);
+	if (extra !== null) return extra;
 	const c = palette.c;
 	const amp = p.amp / 100;
 	const dens = p.density;
 	const sc = p.scale / 100;
-	const ox = p.shiftX / 100 * W * 0.3;
-	const oy = p.shiftY / 100 * H * 0.3;
+	// Full ±50 range maps linearly onto the shift budget, so drags and
+	// arrow keys keep moving the pattern all the way to the limit.
+	const ox = clamp(p.shiftX, -50, 50) / 50 * (W * 0.1);
+	const oy = clamp(p.shiftY, -50, 50) / 50 * (H * 0.12);
 	const R = (a: number, b: number): number => a + rng() * (b - a);
 	let out = '';
-
 	if (p.style === 'hills' || p.style === 'waves') {
 		const layers = 2 + dens;
-		if (p.orb) {
-			const sx = W * R(0.62, 0.86) + ox;
-			const sy = H * R(0.2, 0.38) + oy;
-			const sr = H * R(0.13, 0.2) * sc;
-			out += `<circle cx="${n(sx)}" cy="${n(sy)}" r="${n(sr * 1.7)}" fill="${c[4]}" opacity="0.55"/>`;
-			out += `<circle cx="${n(sx)}" cy="${n(sy)}" r="${n(sr)}" fill="${c[1]}"/>`;
-		}
 		for (let i = 0; i < layers; i++) {
 			const t = i / (layers - 1 || 1);
 			const baseY = H * (0.34 + 0.62 * t) + oy;
@@ -492,6 +578,19 @@ function generateInner(
 			}
 			const col = mix(c[4], c[3], Math.pow(t, 0.8));
 			out += `<path d="${smooth(pts)} L${n(W * 1.05)},${n(H + 4)} L${n(-W * 0.05)},${n(H + 4)} Z" fill="${col}"/>`;
+			if (p.style === 'waves' && i % 2 === 0) {
+				// Thin pale crest line riding the top of every other wave.
+				out += `<path d="${smooth(pts)}" fill="none" stroke="${mix(col, c[4], 0.55)}" stroke-width="${n(1.2 + 0.6 * sc)}" opacity="0.5"/>`;
+			}
+		}
+		if (p.style === 'hills' && p.orb) {
+			const o = orbPlacement(
+				W * R(0.54, 0.65) + ox * 0.4, H * R(0.34, 0.44) + oy * 0.4,
+				H * R(0.18, 0.26) * sc, 1.45, W, H, p.orbX, p.orbY,
+			);
+			out += `<defs><radialGradient id="oh"><stop offset="0.55" stop-color="${c[4]}" stop-opacity="0.55"/><stop offset="1" stop-color="${c[4]}" stop-opacity="0"/></radialGradient></defs>`;
+			out += `<circle cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.outer)}" fill="url(#oh)"/>`;
+			out += `<circle cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.r)}" fill="${c[1]}"/>`;
 		}
 	} else if (p.style === 'contour') {
 		const cx = W * R(0.32, 0.68) + ox;
@@ -499,37 +598,58 @@ function generateInner(
 		const rings = 4 + dens * 2;
 		const wob: number[] = [];
 		for (let i = 0; i < 10; i++) wob.push(R(0.72, 1.28));
+		// A smaller secondary formation gives the map depth and keeps
+		// the geometry from reading as one centred bullseye.
+		const cx2 = clamp(
+			cx + W * R(0.18, 0.26), W * 0.12, W * 0.88,
+		) + ox * 0.3;
+		const cy2 = clamp(cy + H * R(-0.22, 0.22), H * 0.22, H * 0.78);
+		const rings2 = 3 + Math.round(dens * 0.7);
+		for (let i = rings2; i >= 1; i--) {
+			const rad = (H * 0.045) * i * sc * (0.7 + amp * 0.5);
+			const pts: Point[] = [];
+			for (let j = 0; j < 22; j++) {
+				const ang = j / 22 * 6.283;
+				const w = (wob[(j + 3) % 10] ?? 1)
+					* (1 + 0.1 * Math.sin(ang * 2 + i * 0.5));
+				pts.push([
+					cx2 + Math.cos(ang) * rad * 1.5 * w,
+					cy2 + Math.sin(ang) * rad * w,
+				]);
+			}
+			pts.push([...(pts[0] as Point)]);
+			out += `<path d="${smooth(pts)}" fill="none" stroke="${mix(c[1], c[4], i / (rings2 + 1))}" stroke-width="${n(1.2 + (i % 3 === 0 ? 1 : 0))}" opacity="0.55"/>`;
+		}
 		for (let i = rings; i >= 1; i--) {
 			const rad = (H * 0.085) * i * sc * (0.7 + amp * 0.6);
 			const pts: Point[] = [];
 			for (let j = 0; j < 28; j++) {
 				const ang = j / 28 * 6.283;
-				const w = (wob[j % 10] ?? 1) * (1 + 0.12 * Math.sin(ang * 3 + i * 0.35));
-				pts.push([cx + Math.cos(ang) * rad * 1.55 * w, cy + Math.sin(ang) * rad * w]);
+				const w = (wob[j % 10] ?? 1)
+					* (1 + 0.12 * Math.sin(ang * 3 + i * 0.35));
+				pts.push([
+					cx + Math.cos(ang) * rad * 1.55 * w,
+					cy + Math.sin(ang) * rad * w,
+				]);
 			}
 			pts.push([...(pts[0] as Point)]);
 			const col = mix(c[0], c[3], i / rings);
 			out += `<path d="${smooth(pts)}" fill="none" stroke="${col}" stroke-width="${n(2.2 + (i % 4 === 0 ? 2.4 : 0))}"/>`;
 		}
-		out += `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(H * 0.035)}" fill="${c[2]}"/>`;
-		if (p.orb) {
-			out += `<circle cx="${n(W * 0.88 + ox)}" cy="${n(H * 0.2 + oy)}" r="${n(H * 0.09 * sc)}" fill="${c[1]}"/>`;
-		}
 	} else if (p.style === 'arch') {
 		const count = 2 + Math.round(dens * 0.7);
 		const aw = W * 0.16 * sc;
 		const ah = H * 1.05;
-		const startX = W / 2 - ((count - 1) * aw * 0.52) + ox;
+		const startX = W / 2 + ox;
 		for (let i = count - 1; i >= 0; i--) {
 			const w = aw * (1 + i * 0.85);
-			const h = ah * (0.55 + i * 0.16) * (0.8 + amp * 0.45);
+			const h = Math.min(
+				ah * (0.55 + i * 0.16) * (0.8 + amp * 0.45), H * 0.9,
+			);
 			const x = startX - w / 2;
-			const y = H - h + oy * 0.4;
+			const y = clamp(H - h + oy * 0.35, H * 0.08, H * 0.4);
 			const col = mix(c[4], c[2], i / (count - 1 || 1));
 			out += `<path d="M${n(x)},${n(H + 2)} L${n(x)},${n(y + w / 2)} A${n(w / 2)},${n(w / 2)} 0 0 1 ${n(x + w)},${n(y + w / 2)} L${n(x + w)},${n(H + 2)} Z" fill="${col}"/>`;
-		}
-		if (p.orb) {
-			out += `<circle cx="${n(startX)}" cy="${n(H * 0.52 + oy)}" r="${n(H * 0.14 * sc)}" fill="${c[1]}"/>`;
 		}
 		out += `<rect x="0" y="${n(H * 0.9)}" width="${W}" height="${n(H * 0.1)}" fill="${mix(c[3], palette.bg, 0.25)}" opacity="0.5"/>`;
 	} else if (p.style === 'night') {
@@ -550,14 +670,6 @@ function generateInner(
 				out += `<path d="M${n(sx - sr * 4)},${n(sy)} H${n(sx + sr * 4)} M${n(sx)},${n(sy - sr * 4)} V${n(sy + sr * 4)}" stroke="#fff" stroke-width="1" opacity="0.7"/>`;
 			}
 		}
-		if (p.orb) {
-			const mx = W * R(0.68, 0.85) + ox;
-			const my = H * R(0.2, 0.36) + oy;
-			const mr = H * 0.15 * sc;
-			out += `<circle cx="${n(mx)}" cy="${n(my)}" r="${n(mr * 1.8)}" fill="#ffffff" opacity="0.08"/>`;
-			out += `<circle cx="${n(mx)}" cy="${n(my)}" r="${n(mr)}" fill="#f5efdd"/>`;
-			out += `<circle cx="${n(mx + mr * 0.42)}" cy="${n(my - mr * 0.3)}" r="${n(mr * 0.85)}" fill="${darkBg}"/>`;
-		}
 		for (let i = 0; i < 3; i++) {
 			const pts: Point[] = [];
 			const base = H * (0.72 + i * 0.11) + oy;
@@ -570,37 +682,34 @@ function generateInner(
 			}
 			out += `<path d="${smooth(pts)} L${n(W * 1.05)},${n(H + 4)} L${n(-W * 0.05)},${n(H + 4)} Z" fill="${mix(darkBg, '#000000', 0.25 + i * 0.25)}"/>`;
 		}
-	} else if (p.style === 'dots') {
-		const gap = Math.max(26, 92 - dens * 7) / sc;
-		const ph = R(0, 6.28);
-		const fx = R(0.6, 1.4);
-		const fy = R(0.6, 1.4);
-		for (let yy = gap / 2; yy < H + gap; yy += gap) {
-			for (let xx = gap / 2; xx < W + gap; xx += gap) {
-				const v = 0.5 + 0.5 * Math.sin(
-					(xx / W) * 6.28 * fx + ph
-					+ Math.sin(yy / H * 6.28 * fy) * 1.6 * amp,
-				);
-				const r = gap * 0.42 * Math.pow(v, 1.3);
-				if (r < 1.1) continue;
-				out += `<circle cx="${n(xx + ox * 0.4)}" cy="${n(yy + oy * 0.4)}" r="${n(r)}" fill="${mix(c[4], c[2], v)}"/>`;
-			}
+		for (let i = 0; i < 2; i++) {
+			if (rng() > 0.55) continue;
+			const sx = W * R(0.12, 0.88);
+			const sy = H * R(0.08, 0.38);
+			const len = H * R(0.16, 0.28);
+			const ang = R(0.25, 0.55);
+			out += `<line x1="${n(sx)}" y1="${n(sy)}" x2="${n(sx - Math.cos(ang) * len)}" y2="${n(sy + Math.sin(ang) * len)}" stroke="#fff" stroke-width="${n(1.2 + sc)}" stroke-linecap="round" opacity="0.26"/>`;
 		}
 		if (p.orb) {
-			out += `<circle cx="${n(W * 0.82 + ox)}" cy="${n(H * 0.26 + oy)}" r="${n(H * 0.13 * sc)}" fill="${c[1]}"/>`;
+			const o = orbPlacement(
+				W * R(0.54, 0.65) + ox * 0.4, H * R(0.36, 0.46) + oy * 0.4,
+				H * R(0.15, 0.20) * sc, 1.5, W, H, p.orbX, p.orbY,
+			);
+			const mx = o.x, my = o.y, mr = o.r;
+			out += `<defs><radialGradient id="mh"><stop offset="0.5" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>`;
+			out += `<circle cx="${n(mx)}" cy="${n(my)}" r="${n(o.outer)}" fill="url(#mh)"/>`;
+			out += `<circle cx="${n(mx)}" cy="${n(my)}" r="${n(mr)}" fill="#f5efdd"/>`;
+			out += `<circle cx="${n(mx + mr * 0.42)}" cy="${n(my - mr * 0.3)}" r="${n(mr * 0.85)}" fill="${darkBg}"/>`;
 		}
 	} else if (p.style === 'ridge') {
 		const lines = 3 + dens;
-		if (p.orb) {
-			out += `<circle cx="${n(W * R(0.7, 0.86) + ox)}" cy="${n(H * 0.24 + oy)}" r="${n(H * 0.11 * sc)}" fill="${c[1]}"/>`;
-		}
 		for (let i = 0; i < lines; i++) {
 			const t = i / (lines - 1 || 1);
 			const baseY = H * (0.3 + 0.62 * t) + oy;
 			const pts: Point[] = [];
 			const peaks = 5 + Math.round(sc * 4);
 			for (let j = 0; j <= peaks; j++) {
-				const px = -W * 0.04 + W * 1.08 * j / peaks;
+				const px = -W * 0.12 + W * 1.24 * j / peaks + ox * 0.7;
 				const py = baseY
 					- (j % 2 ? R(0.4, 1) : R(0, 0.25)) * H * 0.3 * amp * (1 - t * 0.4);
 				pts.push([px, py]);
@@ -608,94 +717,27 @@ function generateInner(
 			const col = mix(c[0], c[3], t);
 			out += '<path d="M'
 				+ pts.map((pt) => `${n(pt[0])},${n(pt[1])}`).join(' L')
-				+ ` L${n(W * 1.04)},${n(H + 4)} L${n(-W * 0.04)},${n(H + 4)} Z" fill="${col}" fill-opacity="${n(0.16 + t * 0.5)}" stroke="${col}" stroke-width="2.4" stroke-linejoin="round"/>`;
-		}
-	} else if (p.style === 'blobs' || p.style === 'gradient') {
-		const blur = p.style === 'blobs' ? 46 : 90;
-		out += `<defs><filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="${blur}"/></filter></defs>`;
-		if (p.style === 'gradient') {
-			const ang = Math.round(R(0, 360));
-			out += `<defs><linearGradient id="lg" gradientTransform="rotate(${ang} 0.5 0.5)">`
-				+ `<stop offset="0%" stop-color="${c[4]}"/><stop offset="45%" stop-color="${c[0]}"/>`
-				+ `<stop offset="78%" stop-color="${c[1]}"/><stop offset="100%" stop-color="${c[2]}"/></linearGradient></defs>`
-				+ `<rect width="${W}" height="${H}" fill="url(#lg)"/>`;
-		}
-		const nb = 3 + dens;
-		out += '<g filter="url(#soft)">';
-		for (let i = 0; i < nb; i++) {
-			const bx = W * R(0.02, 0.98) + ox;
-			const by = H * R(-0.1, 1.05) + oy;
-			const br = H * R(0.28, 0.62) * sc * (0.6 + amp * 0.8);
-			const col = c[i % c.length] as string;
-			if (p.style === 'blobs' || i % 2 === 0) {
-				out += `<ellipse cx="${n(bx)}" cy="${n(by)}" rx="${n(br * R(0.8, 1.5))}" ry="${n(br)}" fill="${col}" opacity="${n(R(0.65, 0.95))}"/>`;
-			}
-		}
-		out += '</g>';
-		if (p.style === 'blobs' && p.orb) {
-			out += `<circle cx="${n(W * 0.8 + ox)}" cy="${n(H * 0.3 + oy)}" r="${n(H * 0.1 * sc)}" fill="${c[3]}"/>`;
-		}
-	} else if (p.style === 'grid') {
-		const gap = Math.max(30, 110 - dens * 9) / sc;
-		const lineCol = mix(palette.bg, palette.ink, 0.16);
-		for (let gx = gap; gx < W; gx += gap) {
-			out += `<line x1="${n(gx)}" y1="0" x2="${n(gx)}" y2="${H}" stroke="${lineCol}" stroke-width="1.4"/>`;
-		}
-		for (let gy = gap; gy < H; gy += gap) {
-			out += `<line x1="0" y1="${n(gy)}" x2="${W}" y2="${n(gy)}" stroke="${lineCol}" stroke-width="1.4"/>`;
-		}
-		const shapes = 3 + Math.round(dens * 0.8);
-		for (let i = 0; i < shapes; i++) {
-			const px = Math.round(R(1, W / gap - 1)) * gap + ox * 0.3;
-			const py = Math.round(R(1, H / gap - 1)) * gap + oy * 0.3;
-			const sz = gap * R(0.9, 2.2) * sc * (0.6 + amp * 0.7);
-			const kind = Math.floor(rng() * 4);
-			const col = c[Math.floor(rng() * 4)] as string;
-			if (kind === 0) {
-				out += `<circle cx="${n(px)}" cy="${n(py)}" r="${n(sz / 2)}" fill="${col}"/>`;
-			} else if (kind === 1) {
-				out += `<rect x="${n(px - sz / 2)}" y="${n(py - sz / 2)}" width="${n(sz)}" height="${n(sz)}" fill="${col}"/>`;
-			} else if (kind === 2) {
-				out += `<path d="M${n(px - sz / 2)},${n(py + sz / 2)} A${n(sz / 2)},${n(sz / 2)} 0 0 1 ${n(px + sz / 2)},${n(py + sz / 2)} Z" fill="${col}"/>`;
-			} else {
-				out += `<path d="M${n(px - sz / 3)},${n(py)} H${n(px + sz / 3)} M${n(px)},${n(py - sz / 3)} V${n(py + sz / 3)}" stroke="${col}" stroke-width="${n(Math.max(3, sz * 0.09))}" stroke-linecap="round"/>`;
-			}
-		}
-	} else if (p.style === 'bauhaus') {
-		const unit = H / 3 * sc;
-		const cols = Math.ceil(W / unit) + 1;
-		for (let i = 0; i < cols; i++) {
-			for (let j = 0; j < 3; j++) {
-				if (rng() < 0.34 - dens * 0.02) continue;
-				const x0 = i * unit + ox * 0.3;
-				const y0 = j * (H / 3) + oy * 0.3;
-				const u = Math.min(unit, H / 3);
-				const cxp = x0 + u / 2;
-				const cyp = y0 + u / 2;
-				const kind = Math.floor(rng() * 5);
-				const col = c[Math.floor(rng() * 4)] as string;
-				const rot = [0, 90, 180, 270][Math.floor(rng() * 4)] ?? 0;
-				let g = `<g transform="rotate(${rot} ${n(cxp)} ${n(cyp)})">`;
-				if (kind === 0) {
-					g += `<circle cx="${n(cxp)}" cy="${n(cyp)}" r="${n(u * 0.42)}" fill="${col}"/>`;
-				} else if (kind === 1) {
-					g += `<path d="M${n(cxp - u * 0.42)},${n(cyp + u * 0.42)} A${n(u * 0.42)},${n(u * 0.42)} 0 0 1 ${n(cxp + u * 0.42)},${n(cyp + u * 0.42)} Z" fill="${col}"/>`;
-				} else if (kind === 2) {
-					g += `<path d="M${n(cxp - u * 0.42)},${n(cyp - u * 0.42)} L${n(cxp + u * 0.42)},${n(cyp - u * 0.42)} A${n(u * 0.84)},${n(u * 0.84)} 0 0 1 ${n(cxp - u * 0.42)},${n(cyp + u * 0.42)} Z" fill="${col}"/>`;
-				} else if (kind === 3) {
-					for (let k = 0; k < 3; k++) {
-						g += `<rect x="${n(cxp - u * 0.42)}" y="${n(cyp - u * 0.42 + k * u * 0.3)}" width="${n(u * 0.84)}" height="${n(u * 0.16)}" fill="${col}"/>`;
-					}
-				} else {
-					g += `<circle cx="${n(cxp)}" cy="${n(cyp)}" r="${n(u * 0.42)}" fill="none" stroke="${col}" stroke-width="${n(u * 0.13)}"/>`;
-				}
-				out += g + '</g>';
-			}
+				+ ` L${n(W * 1.14)},${n(H + 4)} L${n(-W * 0.14)},${n(H + 4)} Z" fill="${col}" fill-opacity="${n(0.16 + t * 0.5)}" stroke="${col}" stroke-width="2.4" stroke-linejoin="round"/>`;
 		}
 	} else if (p.style === 'flow') {
 		const fl = 6 + dens * 3;
 		const baseAng = R(-0.5, 0.5);
 		const ph = R(0, 6.28);
+		// Two broad translucent ribbons carry the stream; the fine
+		// lines ride over them.
+		for (let b = 0; b < 2; b++) {
+			const t = 0.3 + b * 0.4;
+			const pts: Point[] = [];
+			for (let j = 0; j <= 24; j++) {
+				const fx = -W * 0.05 + W * 1.1 * j / 24;
+				const fy = H * t
+					+ Math.sin(j / 24 * 6.28 * (0.9 * sc) + ph + t * 3.2 + b)
+						* H * 0.14 * amp
+					+ (fx - W / 2) * baseAng * 0.35 + oy;
+				pts.push([fx + ox * 0.4, fy]);
+			}
+			out += `<path d="${smooth(pts)}" fill="none" stroke="${mix(c[0], c[2], b)}" stroke-width="${n(H * (0.16 + 0.1 * amp))}" stroke-linecap="round" opacity="0.15"/>`;
+		}
 		for (let i = 0; i < fl; i++) {
 			const t = i / (fl - 1 || 1);
 			const pts: Point[] = [];
@@ -709,73 +751,216 @@ function generateInner(
 			const col = mix(c[0], c[3], t);
 			out += `<path d="${smooth(pts)}" fill="none" stroke="${col}" stroke-width="${n(2.5 + (i % 5 === 0 ? 4.5 : 0))}" stroke-linecap="round" opacity="${n(0.55 + t * 0.45)}"/>`;
 		}
-		if (p.orb) {
-			out += `<circle cx="${n(W * 0.82 + ox)}" cy="${n(H * 0.24 + oy)}" r="${n(H * 0.1 * sc)}" fill="${c[1]}"/>`;
+	} else if (p.style === 'dots') {
+		const gap = Math.max(26, 92 - dens * 7) / sc;
+		const ph = R(0, 6.28);
+		const fx = R(1.0, 1.6);
+		const fy = R(0.9, 1.5);
+		const ang = R(-0.55, 0.55);
+		const ca = Math.cos(ang);
+		const sa = Math.sin(ang);
+		for (let yy = gap / 2; yy < H + gap; yy += gap) {
+			for (let xx = gap / 2; xx < W + gap; xx += gap) {
+				const dx = xx + ox;
+				const dy = yy + oy;
+				const band = (dx / W) * ca + (dy / H) * sa * 0.5;
+				const ripple = Math.sin((dy / H) * 6.28 * fy + ph) * 0.14 * amp;
+				const g = 0.5 + 0.5 * Math.sin(
+					band * 6.28 * fx + ripple + ph * 0.25,
+				);
+				const r = gap * 0.46 * Math.pow(g, 1.35);
+				if (r < 1) continue;
+				out += `<circle cx="${n(dx)}" cy="${n(dy)}" r="${n(r)}" fill="${mix(c[4], c[2], g)}"/>`;
+			}
+		}
+	} else if (p.style === 'blobs') {
+		const blur = Math.max(22, H * 0.13);
+		out += `<defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${n(blur)}"/></filter></defs>`;
+		const nb = 4 + Math.round(dens * 0.8);
+		const cols = [c[4], c[0], c[1], c[2], c[0], c[3], c[1], c[4]] as string[];
+		out += '<g filter="url(#soft)">';
+		for (let i = 0; i < nb; i++) {
+			const bx = W * R(-0.06, 1.06) + ox;
+			const by = H * R(-0.22, 1.22) + oy;
+			const br = H * R(0.22, 0.46) * sc * (0.62 + amp * 0.68);
+			const rx = br * R(1.7, 3.1);
+			const ry = br * R(0.55, 0.95);
+			const rot = R(-26, 26);
+			const col = cols[i % cols.length] as string;
+			out += `<ellipse cx="${n(bx)}" cy="${n(by)}" rx="${n(rx)}" ry="${n(ry)}" fill="${col}" opacity="${n(R(0.45, 0.72))}" transform="rotate(${n(rot)} ${n(bx)} ${n(by)})"/>`;
+		}
+		out += '</g>';
+	} else if (p.style === 'gradient') {
+		const baseAng = R(35, 145);
+		const stops: [number, string][] = [
+			[0, c[4]], [0.34, c[0]], [0.66, c[1]], [1, c[3]],
+		];
+		out += `<defs><linearGradient id="lg" gradientTransform="rotate(${n(baseAng)} 0.5 0.5)">`
+			+ stops.map(([at, col]) =>
+				`<stop offset="${Math.round(at * 100)}%" stop-color="${col}"/>`).join('')
+			+ '</linearGradient></defs>'
+			+ `<rect width="${W}" height="${H}" fill="url(#lg)"/>`;
+		const bands = 2 + Math.round(dens * 0.4);
+		for (let i = 0; i < bands; i++) {
+			const ang = R(-42, 42);
+			const bw = W * R(0.22, 0.44) * sc * (0.75 + amp * 0.55);
+			const cx = W * R(0.1, 0.9) + ox;
+			const cy = H * R(0.05, 0.95) + oy;
+			const col = i % 3 === 0 ? c[4] : (i % 3 === 1 ? c[0] : c[3]);
+			const op = (i % 2 === 0 ? R(0.34, 0.5) : R(0.14, 0.24))
+				* (0.72 + amp * 0.45);
+			out += `<defs><linearGradient id="gb${i}" x1="0" y1="0" x2="1" y2="0">`
+				+ `<stop offset="0" stop-color="${col}" stop-opacity="0"/>`
+				+ `<stop offset="0.5" stop-color="${col}" stop-opacity="${n(op)}"/>`
+				+ `<stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>`
+				+ `<g transform="rotate(${n(ang)} ${n(cx)} ${n(cy)})">`
+				+ `<rect x="${n(cx - bw / 2)}" y="${n(-H)}" width="${n(bw)}" height="${n(H * 3)}" fill="url(#gb${i})"/>`
+				+ '</g>';
+		}
+	} else if (p.style === 'grid') {
+		// 5:1 banner keeps the base cell; 16:9 thumbs scale cells with
+		// height so they read as the same paper grid, not confetti.
+		const gap = Math.max(30, 110 - dens * 9) / sc
+			* Math.max(1, H / 360);
+		const lineCol = mix(palette.bg, palette.ink, 0.16);
+		for (let gx = gap; gx < W; gx += gap) {
+			out += `<line x1="${n(gx)}" y1="0" x2="${n(gx)}" y2="${H}" stroke="${lineCol}" stroke-width="1.4"/>`;
+		}
+		for (let gy = gap; gy < H; gy += gap) {
+			out += `<line x1="0" y1="${n(gy)}" x2="${W}" y2="${n(gy)}" stroke="${lineCol}" stroke-width="1.4"/>`;
+		}
+		const shapes = 3 + Math.round(dens * 0.8);
+		for (let i = 0; i < shapes; i++) {
+			const sz = Math.min(
+				gap * R(0.9, 2.2) * sc * (0.6 + amp * 0.7), H * 0.42,
+			);
+			const px = clamp(
+				Math.round(R(1, Math.max(2, W / gap - 1))) * gap + ox * 0.5,
+				W * 0.08 + sz / 2, W * 0.92 - sz / 2,
+			);
+			const py = clamp(
+				Math.round(R(1, Math.max(2, H / gap - 1))) * gap + oy * 0.5,
+				H * 0.2 + sz / 2, H * 0.8 - sz / 2,
+			);
+			const kind = Math.floor(rng() * 5);
+			const col = c[Math.floor(rng() * 4)] as string;
+			if (kind === 0) {
+				const rot = [0, 90, 180, 270][Math.floor(rng() * 4)] ?? 0;
+				out += `<path d="M${n(px)},${n(py - sz / 2)} L${n(px + sz / 2)},${n(py + sz / 2)} L${n(px - sz / 2)},${n(py + sz / 2)} Z" fill="${col}" transform="rotate(${rot} ${n(px)} ${n(py)})"/>`;
+			} else if (kind === 1) {
+				out += `<rect x="${n(px - sz / 2)}" y="${n(py - sz / 2)}" width="${n(sz)}" height="${n(sz)}" rx="${n(sz * 0.08)}" fill="${col}"/>`;
+			} else if (kind === 2) {
+				out += `<path d="M${n(px - sz / 2)},${n(py + sz / 2)} A${n(sz / 2)},${n(sz / 2)} 0 0 1 ${n(px + sz / 2)},${n(py + sz / 2)} Z" fill="${col}"/>`;
+			} else if (kind === 3) {
+				out += `<path d="M${n(px - sz / 3)},${n(py)} H${n(px + sz / 3)} M${n(px)},${n(py - sz / 3)} V${n(py + sz / 3)}" stroke="${col}" stroke-width="${n(Math.max(3, sz * 0.09))}" stroke-linecap="round"/>`;
+			} else {
+				const bh = Math.max(2.5, sz * 0.12);
+				for (let k = 0; k < 3; k++) {
+					const bw = sz * (k === 1 ? 0.62 : 0.86);
+					out += `<rect x="${n(px - bw / 2)}" y="${n(py - sz * 0.3 + k * sz * 0.3)}" width="${n(bw)}" height="${n(bh)}" rx="${n(bh / 2)}" fill="${col}"/>`;
+				}
+			}
+		}
+	} else if (p.style === 'bauhaus') {
+		const cellH = H / 3;
+		const cols = Math.max(1, Math.round(W / (cellH * sc)));
+		const cellW = W / cols;
+		const u = Math.min(cellW, cellH) * Math.min(0.92, 0.68 + amp * 0.3);
+		out += `<g transform="translate(${n(ox * 0.6)} ${n(oy * 0.6)})">`;
+		for (let i = 0; i < cols; i++) {
+			for (let j = 0; j < 3; j++) {
+				if (rng() < 0.34 - dens * 0.02) continue;
+				const cxp = i * cellW + cellW / 2;
+				const cyp = j * cellH + cellH / 2;
+				const kind = Math.floor(rng() * 5);
+				const col = c[Math.floor(rng() * 4)] as string;
+				const rot = [0, 90, 180, 270][Math.floor(rng() * 4)] ?? 0;
+				let g = `<g transform="rotate(${rot} ${n(cxp)} ${n(cyp)})">`;
+				if (kind === 0) {
+					// Quarter-disc wedge anchored at the lower-left corner.
+					g += `<path d="M${n(cxp - u * 0.44)},${n(cyp + u * 0.44)} L${n(cxp - u * 0.44)},${n(cyp - u * 0.44)} A${n(u * 0.88)},${n(u * 0.88)} 0 0 1 ${n(cxp + u * 0.44)},${n(cyp + u * 0.44)} Z" fill="${col}"/>`;
+				} else if (kind === 1) {
+					g += `<path d="M${n(cxp - u * 0.44)},${n(cyp + u * 0.22)} A${n(u * 0.44)},${n(u * 0.44)} 0 0 1 ${n(cxp + u * 0.44)},${n(cyp + u * 0.22)} Z" fill="${col}"/>`;
+				} else if (kind === 2) {
+					for (let k = 0; k < 3; k++) {
+						g += `<rect x="${n(cxp - u * 0.42)}" y="${n(cyp - u * 0.44 + k * u * 0.32)}" width="${n(u * 0.84)}" height="${n(u * 0.16)}" fill="${col}"/>`;
+					}
+				} else if (kind === 3) {
+					g += `<path d="M${n(cxp)},${n(cyp - u * 0.46)} L${n(cxp + u * 0.46)},${n(cyp + u * 0.44)} L${n(cxp - u * 0.46)},${n(cyp + u * 0.44)} Z" fill="${col}"/>`;
+				} else {
+					g += `<rect x="${n(cxp - u * 0.38)}" y="${n(cyp - u * 0.38)}" width="${n(u * 0.76)}" height="${n(u * 0.76)}" fill="${col}"/>`
+						+ `<rect x="${n(cxp - u * 0.16)}" y="${n(cyp - u * 0.16)}" width="${n(u * 0.32)}" height="${n(u * 0.32)}" fill="${palette.bg}"/>`;
+				}
+				out += g + '</g>';
+			}
+		}
+		out += '</g>';
+	} else if (p.style === 'plaid') {
+		const bandCols = Math.max(4, Math.round(
+			(3 + dens * 0.4) * (W / 900) / sc,
+		));
+		const bandRows = Math.max(3, Math.round(
+			(2.2 + dens * 0.35) * (H / 400) / sc,
+		));
+		const vw = W / bandCols;
+		const hh = H / bandRows;
+		// Overscan one band per side so shiftX/shiftY never expose an
+		// unpatterned strip at the canvas edge.
+		for (let i = -2; i <= bandCols + 1; i++) {
+			const cx = (i + 0.5) * vw + ox;
+			const bw = vw * R(0.28, 0.62) * (0.8 + amp * 0.3);
+			const ci = (((i + Math.floor(rng() * 2)) % 4) + 4) % 4;
+			const col = c[ci] as string;
+			out += `<rect x="${n(cx - bw / 2)}" y="${n(-H)}" width="${n(bw)}" height="${n(H * 3)}" fill="${col}" opacity="${n(R(0.16, 0.34))}"/>`;
+			out += `<line x1="${n(cx)}" y1="${n(-H)}" x2="${n(cx)}" y2="${n(H * 2)}" stroke="${col}" stroke-width="${n(Math.max(1.2, W * 0.0028 * sc))}" opacity="0.4"/>`;
+		}
+		for (let j = -2; j <= bandRows + 1; j++) {
+			const cy = (j + 0.5) * hh + oy;
+			const bh = hh * R(0.28, 0.62) * (0.8 + amp * 0.3);
+			const cj = (((j + 1 + Math.floor(rng() * 2)) % 4) + 4) % 4;
+			const col = c[cj] as string;
+			out += `<rect x="${n(-W)}" y="${n(cy - bh / 2)}" width="${n(W * 3)}" height="${n(bh)}" fill="${col}" opacity="${n(R(0.14, 0.3))}"/>`;
+			out += `<line x1="${n(-W)}" y1="${n(cy)}" x2="${n(W * 2)}" y2="${n(cy)}" stroke="${col}" stroke-width="${n(Math.max(1.2, H * 0.01 * sc))}" opacity="0.36"/>`;
+		}
+	} else if (p.style === 'terrazzo') {
+		const area = (W * H) / (COVER_BANNER_WIDTH * COVER_BANNER_HEIGHT);
+		const count = Math.round(
+			(18 + dens * 7) * Math.pow(Math.max(0.4, area), 0.8),
+		);
+		for (let i = 0; i < count; i++) {
+			const x = clamp(
+				W * R(-0.01, 1.01) + ox, W * 0.02, W * 0.98,
+			);
+			const y = clamp(
+				H * R(0.05, 0.95) + oy, H * 0.06, H * 0.94,
+			);
+			const size = H * R(0.028, 0.072) * sc * (0.72 + amp * 0.55);
+			const rot = R(0, 360);
+			const col = c[Math.floor(rng() * 4)] as string;
+			const kind = Math.floor(rng() * 3);
+			const a = size;
+			out += `<g transform="rotate(${n(rot)} ${n(x)} ${n(y)})" opacity="${n(R(0.72, 0.95))}">`;
+			if (kind === 0) {
+				out += `<polygon points="${n(x)},${n(y - a)} ${n(x + a * 0.9)},${n(y + a * 0.72)} ${n(x - a * 0.86)},${n(y + a * 0.62)}" fill="${col}"/>`;
+			} else if (kind === 1) {
+				out += `<polygon points="${n(x - a)},${n(y - a * 0.55)} ${n(x + a * 0.9)},${n(y - a * 0.72)} ${n(x + a)},${n(y + a * 0.62)} ${n(x - a * 0.82)},${n(y + a * 0.78)}" fill="${col}"/>`;
+			} else {
+				out += `<polygon points="${n(x - a * 1.05)},${n(y + a * 0.45)} ${n(x - a * 0.25)},${n(y - a * 0.66)} ${n(x + a * 1.05)},${n(y - a * 0.3)} ${n(x + a * 0.62)},${n(y + a * 0.7)}" fill="${col}"/>`;
+			}
+			out += '</g>';
 		}
 	}
 	return out;
 }
 
-function titleMarkup(
-	p: CoverGenParams, palette: CoverPalette, W: number, H: number,
-): string {
-	const title = p.title.trim();
-	const sub = p.sub.trim();
-	if (p.pos === 'none' || (!title && !sub)) return '';
-	const font = COVER_FONTS.find((f) => f.id === p.font) ?? COVER_FONTS[0];
-	const darkBg = p.style === 'night' || luminance(palette.bg) < 0.45;
-	const col = p.tcolor === 'white' ? '#ffffff'
-		: p.tcolor === 'dark' ? '#232323'
-			: p.tcolor === 'accent' ? palette.c[2]
-				: (darkBg ? '#ffffff' : palette.ink);
-	const size = p.tsize * (H / 600) * 1.6;
-	const subSize = size * 0.34;
-	const pad = W * 0.055;
-	let x: number;
-	let y: number;
-	let anchor: string;
-	if (p.pos === 'bl') {
-		x = pad; y = H - H * (sub ? 0.17 : 0.1); anchor = 'start';
-	} else if (p.pos === 'tl') {
-		x = pad; y = H * 0.13 + size * 0.8; anchor = 'start';
-	} else if (p.pos === 'br') {
-		x = W - pad; y = H - H * (sub ? 0.17 : 0.1); anchor = 'end';
-	} else {
-		x = W / 2; y = H / 2 + size * 0.35; anchor = 'middle';
-	}
-	let out = '';
-	const estW = Math.max(
-		[...title].length * size * 0.98,
-		[...sub].length * subSize * 0.72,
-	) + size * 0.9;
-	const boxH = (title ? size * 1.25 : 0) + (sub ? subSize * 1.9 : 0)
-		+ size * 0.5;
-	if (p.pill) {
-		const bx = anchor === 'start' ? x - size * 0.42
-			: anchor === 'end' ? x - estW + size * 0.42
-				: x - estW / 2;
-		const by = y - size * 1.02;
-		out += `<rect x="${n(bx)}" y="${n(by)}" width="${n(estW)}" height="${n(boxH)}" rx="${n(size * 0.28)}" fill="${darkBg ? '#000000' : '#ffffff'}" opacity="0.55"/>`;
-	}
-	const shadow = p.shadow && !p.pill
-		? ' style="filter:drop-shadow(0 2px 10px rgba(0,0,0,0.35))"' : '';
-	out += `<g font-family="${escapeXml(font?.css ?? '')}" fill="${col}" text-anchor="${anchor}"${shadow}>`;
-	if (title) {
-		out += `<text x="${n(x)}" y="${n(y)}" font-size="${n(size)}" font-weight="700" letter-spacing="${n(p.tspace)}">${escapeXml(title)}</text>`;
-	}
-	if (sub) {
-		out += `<text x="${n(x)}" y="${n(y + (title ? subSize * 1.9 : subSize))}" font-size="${n(subSize)}" font-weight="500" letter-spacing="${n(subSize * 0.32)}" opacity="0.82">${escapeXml(sub)}</text>`;
-	}
-	out += '</g>';
-	return out;
-}
+/** Banner canvas: generated covers are drawn for the wide page-cover
+ * strip (5:1), matching the page header so the preview is what the
+ * page shows and nothing important is cropped away. */
+export const COVER_BANNER_WIDTH = 1500;
+export const COVER_BANNER_HEIGHT = 300;
+const COVER_THUMB_HEIGHT = 844;
 
-/** Generate the cover SVG string (1500px wide, ratio from params). */
-export function generateCoverSvg(params: CoverGenParams): string {
-	const p = clampCoverParams(params);
-	const ratio = COVER_RATIOS.find((r) => r.id === p.ratio) ?? COVER_RATIOS[0];
-	const W = 1500;
-	const H = Math.round(W / (ratio?.r ?? 2.5));
+function renderCoverSvg(p: CoverGenParams, W: number, H: number): string {
 	const palette = resolvePalette(p);
 	const rng = mulberry(hashSeed(`${p.seed}|${p.style}`));
 	const inner = generateInner(p, palette, rng, W, H);
@@ -793,12 +978,41 @@ export function generateCoverSvg(params: CoverGenParams): string {
 			+ '<feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.55 0"/></filter>'
 			+ `<rect width="${W}" height="${H}" filter="url(#gr)" opacity="0.16"/>`;
 	}
-	const rad = p.radius * (H / 600) * 2.2;
-	const clip = `<clipPath id="rc"><rect width="${W}" height="${H}" rx="${n(rad)}"/></clipPath>`;
+	// Corners are owned by the host container (page header is flush,
+	// modal preview / thumbs round via CSS); baked corners would leak
+	// the page background at the edges of an edge-to-edge cover.
+	const clip = `<clipPath id="rc"><rect width="${W}" height="${H}"/></clipPath>`;
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"`
 		+ ` width="${W}" height="${H}" role="img"><defs>${clip}</defs>`
-		+ `<g clip-path="url(#rc)">${bg}${inner}${extras}`
-		+ `${titleMarkup(p, palette, W, H)}</g></svg>`;
+		+ `<g clip-path="url(#rc)">${bg}${inner}${extras}</g></svg>`;
+}
+
+/** Generate the banner cover SVG (1500×300, 5:1). Legacy ratio/title
+ * parameters in stored covers are accepted but no longer alter the
+ * banner shape or paint text over the page's inline title. */
+export function generateCoverSvg(params: CoverGenParams): string {
+	return renderCoverSvg(
+		clampCoverParams(params), COVER_BANNER_WIDTH, COVER_BANNER_HEIGHT,
+	);
+}
+
+/** 16:9 thumbnail variant for the style picker. */
+export function generateCoverThumbSvg(params: CoverGenParams): string {
+	return renderCoverSvg(
+		clampCoverParams(params), COVER_BANNER_WIDTH, COVER_THUMB_HEIGHT,
+	);
+}
+
+/** 16:9 thumbnail as an <img>-ready data URI. */
+export function coverThumbDataUri(params: CoverGenParams): string {
+	return 'data:image/svg+xml,' + encodeURIComponent(generateCoverThumbSvg(params));
+}
+
+/** Lightweight 16:9 swatch for the curve/size option rows. */
+export function coverSwatchDataUri(params: CoverGenParams): string {
+	return 'data:image/svg+xml,' + encodeURIComponent(
+		renderCoverSvg(clampCoverParams(params), 750, 422),
+	);
 }
 
 /** SVG as an <img>-ready data URI. Generated locally; no network. */
