@@ -2,7 +2,7 @@
 
 *Notia, pronunciado NOH-tee-a, del griego nótia, el cálido viento del sur. Un homenaje al lenguaje visual de Notion; sin afiliación con Notion Labs, Inc.*
 
-[English](README.md) · [简体中文](README.zh.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **Español**
+[简体中文](README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **Español**
 
 > **Una mitad de la pareja.** Este es el plugin de Lambda23 Notia; el [tema compañero](https://community.obsidian.md/themes/lambda23-notia) aporta la barra lateral, las pestañas y Bases con aspecto de página. Cada mitad funciona sola: instala ambas para el Notia completo.
 
