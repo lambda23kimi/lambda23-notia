@@ -7,7 +7,7 @@ import {
 	parseHexColor, rgbCss, mixRgb, gradientMainColor, dominantColor,
 	fileTypeIconName, buildDragBlocks, dragBlockAt, minimalTextEdit,
 	moveBlockTo, moveBlockStep, stripBlockId, headingAnchorText,
-	blockIdOnOwnLine,
+	blockIdOnOwnLine, compareVersions,
 } from '../src/logic.ts';
 
 test('semantic pill colours match Notion status/priority', () => {
@@ -663,4 +663,13 @@ test('moveBlockTo: only touched ordered lists renumber; tabs and self stay intac
 	// dropping a block on itself is a true no-op
 	assert.deepEqual(moveBlockTo(tabs, tb2[rootA], tb2[rootA], 'before', '\t'), tabs);
 	assert.deepEqual(moveBlockTo(tabs, tb2[rootA], tb2[rootA], 'after', '\t'), tabs);
+});
+
+test('compareVersions orders dotted numeric versions', () => {
+	assert.equal(compareVersions('0.5.30', '0.6.0'), -1);
+	assert.equal(compareVersions('0.6.0', '0.5.30'), 1);
+	assert.equal(compareVersions('0.6.0', '0.6.0'), 0);
+	assert.equal(compareVersions('0.6', '0.6.0'), 0);
+	assert.equal(compareVersions('1.0.0', '0.9.9'), 1);
+	assert.equal(compareVersions('0.6.1', '0.6.0'), 1);
 });

@@ -18,23 +18,18 @@ body {
 	--notia-pill-red-bg: #fae3e3; --notia-pill-red-fg: #96322e;
 }
 body.theme-dark {
-	/* Soft pastel-tinted glass fills over the neutral dark ground.
-	   Low-chroma fills keep warm tags from going muddy brown; a
-	   1px tinted ring below gives the chip a crisp edge. */
-	--notia-pill-gray-bg: rgba(255, 255, 255, 0.07); --notia-pill-gray-fg: #d6d6d6;
-	--notia-pill-brown-bg: rgba(205, 176, 158, 0.14); --notia-pill-brown-fg: #e2c7b3;
-	--notia-pill-orange-bg: rgba(245, 161, 103, 0.16); --notia-pill-orange-fg: #f5b78c;
-	--notia-pill-yellow-bg: rgba(228, 203, 94, 0.15); --notia-pill-yellow-fg: #eed586;
-	--notia-pill-green-bg: rgba(147, 211, 164, 0.13); --notia-pill-green-fg: #9ed9af;
-	--notia-pill-blue-bg: rgba(143, 193, 238, 0.14); --notia-pill-blue-fg: #9bc9f2;
-	--notia-pill-purple-bg: rgba(191, 169, 232, 0.14); --notia-pill-purple-fg: #c7b4ee;
-	--notia-pill-pink-bg: rgba(232, 169, 198, 0.13); --notia-pill-pink-fg: #eeaecf;
-	--notia-pill-red-bg: rgba(238, 169, 165, 0.14); --notia-pill-red-fg: #f2afab;
-}
-body.theme-dark .notia-pill,
-body.theme-dark .cm-hashtag.notia-hashtag {
-	box-shadow: inset 0 0 0 1px color-mix(in srgb,
-		var(--notia-pill-fg, #ffffff) 16%, transparent);
+	/* Solid muted fills, Notion-dark style: translucent tints over
+	   the near-black ground turned yellow/brown muddy olive, and a
+	   whole Bases column of them read dirty. No ring — flat chips. */
+	--notia-pill-gray-bg: #2f2f2f; --notia-pill-gray-fg: #d4d4d4;
+	--notia-pill-brown-bg: #3d2e26; --notia-pill-brown-fg: #e0c3ae;
+	--notia-pill-orange-bg: #402a1e; --notia-pill-orange-fg: #f0b285;
+	--notia-pill-yellow-bg: #3b341f; --notia-pill-yellow-fg: #e6cf7e;
+	--notia-pill-green-bg: #24382a; --notia-pill-green-fg: #9fd3ae;
+	--notia-pill-blue-bg: #22384a; --notia-pill-blue-fg: #9cc7ee;
+	--notia-pill-purple-bg: #332b45; --notia-pill-purple-fg: #c9b8ec;
+	--notia-pill-pink-bg: #402b36; --notia-pill-pink-fg: #eda9c6;
+	--notia-pill-red-bg: #402626; --notia-pill-red-fg: #f0a8a3;
 }
 
 /* One pill spec everywhere: 24px, radius 6, 12px/500, hugs its text. */
@@ -58,6 +53,16 @@ body.theme-dark .cm-hashtag.notia-hashtag {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	transition: opacity var(--notia-motion-fast) var(--notia-motion-ease);
+}
+/* A wikilink value inside a pill must read as pill text, not as a
+   link: link colour and underline otherwise override the pill
+   foreground (properties and Bases link values alike). */
+.notia-pill .internal-link,
+.notia-pill a,
+.multi-select-pill .internal-link {
+	color: inherit;
+	text-decoration: none;
+	font-weight: inherit;
 }
 .notia-pill--gray { --notia-pill-bg: var(--notia-pill-gray-bg); --notia-pill-fg: var(--notia-pill-gray-fg); }
 .notia-pill--brown { --notia-pill-bg: var(--notia-pill-brown-bg); --notia-pill-fg: var(--notia-pill-brown-fg); }

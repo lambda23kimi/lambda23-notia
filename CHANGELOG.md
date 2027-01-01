@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.0
+
+Paired release: theme 0.6.0 + plugin 0.6.0. From this version the
+theme and plugin share one version number — update both together.
+
+- **Version check**: if the companion theme is older than the
+  plugin, Notia says so once, with a button straight to the
+  theme's community page. The settings page shows the same state
+  at the top.
+- **Dark pills, fixed**: a wikilink value inside a pill (say
+  `type: [[Notes]]`) no longer renders as underlined link text on
+  a muddy tint. Dark fills are solid and muted now, no ring, and
+  the pill text keeps its colour — in properties and Bases alike.
+  Theme and plugin both carry the fix, which is exactly why the
+  versions are paired from here on.
+
 ## 0.5.0
 
 - **Drag blocks by the handle**: on desktop, grab the ⋮⋮ handle and

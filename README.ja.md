@@ -5,6 +5,8 @@
 [简体中文](README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · **日本語** · [Español](README.es.md)
 
 > **ペアの片方です。** これは Lambda23 Notia のプラグインで、[相方のテーマ](https://community.obsidian.md/themes/lambda23-notia)がページのようなサイドバー、タブ、Bases をもたらします。片方だけでも使えますが、そろって完全な Notia になります。
+>
+> テーマとプラグインは同じバージョン番号を使います。現在の組み合わせは 0.6.0 です。一緒に更新してください。
 
 ![Notia：データベースページのように読める Bases テーブル。status、priority、タグはカラーピル](https://raw.githubusercontent.com/lambda23kimi/lambda23-notia-theme/main/screenshots/main.png)
 

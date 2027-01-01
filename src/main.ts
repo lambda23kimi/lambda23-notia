@@ -25,7 +25,7 @@ import {
 	PILL_COLORS, slashTrigger, tagColorForName,
 	isEmptyPropertyValue, COVER_POSITION_KEYS, parseCoverPosition,
 	coverPositionAfterDrag,
-	fileTypeIconName, headingAnchorText,
+	fileTypeIconName, headingAnchorText, compareVersions,
 } from './logic';
 import type { BlockKind } from './logic';
 import { EMOJI_GROUPS } from './emoji-data';
@@ -92,6 +92,9 @@ interface NotiaSettings {
 	seenSlashConflict: boolean;
 	/** Internal: companion-theme hint already shown once. */
 	seenThemeHint: boolean;
+	/** Internal: plugin version the theme-outdated notice was
+	 * last shown for (once per plugin version, never nagged). */
+	themeNoticeFor: string;
 }
 
 const DEFAULT_SETTINGS: NotiaSettings = {
@@ -117,6 +120,7 @@ const DEFAULT_SETTINGS: NotiaSettings = {
 	seenChromeHint: false,
 	seenSlashConflict: false,
 	seenThemeHint: false,
+	themeNoticeFor: '',
 };
 
 type ChromeBar = 'ribbon' | 'tabbar' | 'status-bar';
@@ -151,6 +155,8 @@ export default class NotiaPlugin extends Plugin {
 	private rectCache = new WeakMap<Element, { rect: DOMRect; at: number }>();
 	private basenameCache: Map<string, TFile[]> | null = null;
 	private themeHintTimer: number | null = null;
+	/** Cached companion-theme version, read once at load. */
+	themeVersion: string | null = null;
 
 	t(key: TranslationKey, params?: Record<string, string>): string {
 		return translate(this.lang, key, params);
@@ -316,12 +322,77 @@ export default class NotiaPlugin extends Plugin {
 		const customCss = (this.app as unknown as {
 			customCss?: { theme?: string };
 		}).customCss;
-		return customCss?.theme === 'Lambda23 Notia';
+		return customCss?.theme === 'Lambda23 Notia'
+			|| customCss?.theme === 'lambda23-notia';
 	}
 
-	/** Open the companion theme's install page in Obsidian. */
+	/** Open the companion theme's install page in Obsidian.
+	 * For an installed theme this is its community page, where
+	 * the update button lives. */
 	openThemeInstall(): void {
 		window.open('obsidian://show-theme?id=lambda23-notia');
+	}
+
+	/** Companion theme version from its manifest, or null when
+	 * the theme is not installed / unreadable. Theme and plugin
+	 * share one version number, so anything older than the
+	 * plugin is a mismatch worth one notice. */
+	async readThemeVersion(): Promise<string | null> {
+		const adapter = this.app.vault.adapter;
+		const configDir = this.app.vault.configDir;
+		for (const folder of ['Lambda23 Notia', 'lambda23-notia']) {
+			try {
+				const raw = await adapter.read(
+					`${configDir}/themes/${folder}/manifest.json`);
+				const manifest = JSON.parse(raw) as { version?: string };
+				if (manifest.version) {
+					this.themeVersion = manifest.version;
+					return manifest.version;
+				}
+			} catch {
+				// Not installed under this folder name; try next.
+			}
+		}
+		return null;
+	}
+
+	/** True when the active companion theme is older than this
+	 * plugin. Unknown version (unreadable manifest) never nags. */
+	themeOutdated(): boolean {
+		return this.notiaThemeActive()
+			&& this.themeVersion !== null
+			&& compareVersions(this.themeVersion, this.manifest.version) < 0;
+	}
+
+	/** One notice per plugin version when the theme lags behind,
+	 * with a button straight to the theme's community page. */
+	private async themeVersionHint(delayMs: number): Promise<void> {
+		if (this.settings.themeNoticeFor === this.manifest.version) return;
+		await this.readThemeVersion();
+		if (!this.themeOutdated()) return;
+		const show = () => {
+			this.settings.themeNoticeFor = this.manifest.version;
+			void this.saveSettings();
+			const fragment = createFragment();
+			fragment.createSpan({
+				text: this.t('themeOutdated', {
+					theme: this.themeVersion ?? '',
+					plugin: this.manifest.version,
+				}),
+			});
+			const btn = fragment.createEl('button', {
+				cls: 'notia-undo-btn', text: this.t('updateTheme'),
+				attr: { type: 'button' },
+			});
+			const notice = new Notice(fragment, 10000);
+			btn.addEventListener('click', (evt) => {
+				evt.stopPropagation();
+				this.openThemeInstall();
+				notice.hide();
+			});
+		};
+		if (delayMs > 0) window.setTimeout(show, delayMs);
+		else show();
 	}
 
 	/** One-time companion prompt: plugin installed, theme not
@@ -374,6 +445,8 @@ export default class NotiaPlugin extends Plugin {
 		const chromeNoticeComing = !this.settings.seenChromeHint
 			&& !Platform.isMobile;
 		this.themePairHint(slashNoticeComing || chromeNoticeComing ? 8500 : 0);
+		void this.themeVersionHint(
+			slashNoticeComing || chromeNoticeComing ? 8500 : 0);
 		if (this.settings.seenChromeHint || Platform.isMobile) return;
 		this.settings.seenChromeHint = true;
 		void this.saveSettings();
@@ -4718,7 +4791,34 @@ class NotiaSettingTab extends PluginSettingTab {
 				.setButtonText(plugin.t('getTheme'))
 				.setCta()
 				.onClick(() => plugin.openThemeInstall()));
+		} else if (plugin.themeOutdated()) {
+			setting.addButton((btn) => btn
+				.setButtonText(plugin.t('updateTheme'))
+				.setCta()
+				.onClick(() => plugin.openThemeInstall()));
 		}
+	}
+
+	/** Banner title/desc for the three theme states: missing,
+	 * outdated, matched. Shared by both settings surfaces. */
+	private themeBannerText(): { name: string; desc?: string } {
+		const plugin = this.plugin;
+		if (!this.themeActive()) {
+			return {
+				name: plugin.t('pairThemeTitle'),
+				desc: plugin.t('pairThemeDesc'),
+			};
+		}
+		if (plugin.themeOutdated()) {
+			return {
+				name: plugin.t('themeOutdatedTitle'),
+				desc: plugin.t('themeOutdatedDesc', {
+					theme: plugin.themeVersion ?? '',
+					plugin: plugin.manifest.version,
+				}),
+			};
+		}
+		return { name: plugin.t('themeActive') };
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
@@ -4731,13 +4831,13 @@ class NotiaSettingTab extends PluginSettingTab {
 			desc: t(desc),
 			control: { type: 'toggle', key, defaultValue },
 		});
-		const themeOn = this.themeActive();
+		const themeBanner = this.themeBannerText();
 		const conflicts = this.conflicts();
 		const autoOn = () => this.plugin.settings.autoEmojiEnabled;
 		return [
 			{
-				name: t(themeOn ? 'themeActive' : 'pairThemeTitle'),
-				desc: themeOn ? undefined : t('pairThemeDesc'),
+				name: themeBanner.name,
+				desc: themeBanner.desc,
 				render: (setting) => {
 					this.renderThemeBanner(setting);
 				},
@@ -4945,10 +5045,10 @@ class NotiaSettingTab extends PluginSettingTab {
 		const plugin = this.plugin;
 		const t = (key: TranslationKey) => plugin.t(key);
 		containerEl.empty();
-		const themeOn = this.themeActive();
+		const themeBanner = this.themeBannerText();
 		const status = new Setting(containerEl)
-			.setName(t(themeOn ? 'themeActive' : 'pairThemeTitle'));
-		if (!themeOn) status.setDesc(t('pairThemeDesc'));
+			.setName(themeBanner.name);
+		if (themeBanner.desc) status.setDesc(themeBanner.desc);
 		this.renderThemeBanner(status);
 
 		if (plugin.slashConflict()) {
@@ -5000,7 +5100,7 @@ class NotiaSettingTab extends PluginSettingTab {
 		const fontSetting = new Setting(containerEl)
 			.setName(t('pageFont'))
 			.setDesc(t('pageFontDesc'));
-		fontSetting.setDisabled(!themeOn);
+		fontSetting.setDisabled(!this.themeActive());
 		fontSetting.addDropdown((dropdown) => dropdown
 				.addOption('default', t('fontDefault'))
 				.addOption('serif', t('fontSerif'))
