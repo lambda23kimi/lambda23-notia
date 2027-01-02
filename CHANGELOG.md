@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.1
+
+Paired release: theme 0.7.1 + plugin 0.7.1 — update both together.
+
+- **Update buttons actually update**: "Update theme" / "Update
+  plugin" in settings (and the version notice) now install the
+  matching version directly through Obsidian's own installer,
+  with a success/failure notice; on failure they open the
+  relevant settings page instead of doing nothing.
+- **Block menu placement**: the menu now anchors to the block
+  handle like Notion — left of the grip, vertically centred on
+  it, sliding to stay in the viewport — instead of opening in
+  the centre of the screen.
+
 ## 0.7.0
 
 Paired release: theme 0.7.0 + plugin 0.7.0 — update both together.

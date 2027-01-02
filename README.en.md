@@ -6,7 +6,7 @@
 
 > **One of a pair.** This is the plugin half of Lambda23 Notia; the [companion theme](https://community.obsidian.md/themes/lambda23-notia) brings the page-like sidebar, tabs and Bases. Each half works on its own — install both for the full Notia.
 >
-> Theme and plugin share one version number — current pair: 0.7.0. Update both together.
+> Theme and plugin share one version number — current pair: 0.7.1. Update both together.
 
 ![Notia: a Bases table restyled to read like a database page, with status, priority and tag pills](https://raw.githubusercontent.com/lambda23kimi/lambda23-notia-theme/main/screenshots/main.png)
 

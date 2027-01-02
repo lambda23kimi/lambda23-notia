@@ -183,6 +183,7 @@ export default class NotiaPlugin extends Plugin {
 	private themeHintTimer: number | null = null;
 	/** Cached companion-theme version, read once at load. */
 	themeVersion: string | null = null;
+	settingTab: NotiaSettingTab | null = null;
 
 	t(key: TranslationKey, params?: Record<string, string>): string {
 		return translate(this.lang, key, params);
@@ -191,7 +192,8 @@ export default class NotiaPlugin extends Plugin {
 	async onload(): Promise<void> {
 		await this.loadSettings();
 		this.lang = resolveLanguage(getLanguage());
-		this.addSettingTab(new NotiaSettingTab(this.app, this));
+		this.settingTab = new NotiaSettingTab(this.app, this);
+		this.addSettingTab(this.settingTab);
 		this.registerCommands();
 		this.registerFileMenu();
 		this.applyBodyClasses();
@@ -355,44 +357,103 @@ export default class NotiaPlugin extends Plugin {
 			|| customCss?.theme === 'lambda23-notia';
 	}
 
-	/** Open the companion theme's page in Obsidian's theme
-	 * browser, where install/update lives. window.open() on an
-	 * obsidian:// URL silently does nothing inside the app, so
-	 * click a real anchor (the app intercepts protocol links)
-	 * and, if no settings surface opened, land the user on
-	 * Settings → Appearance, one click from Manage themes. */
+	/** Install/update the companion theme to this plugin's
+	 * version through Obsidian's own theme installer
+	 * (customCss.installTheme, the same call the theme browser
+	 * makes). A synthetic obsidian://show-theme anchor click
+	 * silently does nothing inside the app, and the old
+	 * fallback skipped itself whenever Settings was already
+	 * open — exactly where this button lives. If the internal
+	 * call is unavailable or fails, land on Settings →
+	 * Appearance, one click from Manage themes. */
 	openThemeInstall(): void {
-		this.openCommunityPage(
-			'obsidian://show-theme?id=lambda23-notia', 'appearance');
-	}
-
-	/** Same, for this plugin's community page. */
-	openPluginInstall(): void {
-		this.openCommunityPage(
-			'obsidian://show-plugin?id=lambda-notia',
-			'community-plugins');
-	}
-
-	private openCommunityPage(url: string, settingsTab: string): void {
-		const anchor = document.body.createEl('a', { href: url });
-		anchor.click();
-		anchor.remove();
-		window.setTimeout(() => {
-			const setting = (this.app as unknown as {
-				setting?: {
-					isOpen?: boolean;
-					open: () => void;
-					openTabById: (id: string) => void;
-				};
-			}).setting;
-			// The protocol link opens the browser inside Settings;
-			// if that already happened, leave it alone. Otherwise
-			// open the relevant settings tab as the fallback.
-			if (setting && !setting.isOpen) {
-				setting.open();
-				setting.openTabById(settingsTab);
+		const customCss = (this.app as unknown as {
+			customCss?: {
+				installTheme?: (
+					info: { name: string; repo: string },
+					version: string) => Promise<void>;
+				setTheme?: (name: string) => void;
+			};
+		}).customCss;
+		if (!customCss?.installTheme) {
+			new Notice(this.t('themeUpdateFailed'));
+			this.openSettingsTab('appearance');
+			return;
+		}
+		const wasActive = this.notiaThemeActive();
+		void customCss.installTheme(
+			{ name: 'Lambda23 Notia',
+				repo: 'lambda23kimi/lambda23-notia-theme' },
+			this.manifest.version,
+		).then(async () => {
+			// Fresh install: switch to it so "Get theme" ends
+			// with the theme on. Update: it reloads in place.
+			if (!wasActive) customCss.setTheme?.('Lambda23 Notia');
+			await this.readThemeVersion();
+			// Repaint the settings banner so it stops saying
+			// the versions mismatch once they match.
+			this.settingTab?.refreshThemeBanner();
+			// installTheme resolves even when the download
+			// failed inside Obsidian, so trust the manifest
+			// on disk, not the promise.
+			if (this.themeVersion === this.manifest.version) {
+				new Notice(this.t(
+					wasActive ? 'themeUpdated' : 'themeInstalled',
+					{ version: this.manifest.version }));
+			} else {
+				new Notice(this.t('themeUpdateFailed'));
+				this.openSettingsTab('appearance');
 			}
-		}, 700);
+		}).catch(() => {
+			new Notice(this.t('themeUpdateFailed'));
+			this.openSettingsTab('appearance');
+		});
+	}
+
+	/** Update this plugin to the theme's version through
+	 * Obsidian's own plugin installer; same reasoning and
+	 * fallback as openThemeInstall. */
+	openPluginInstall(): void {
+		const target = this.themeVersion;
+		const plugins = (this.app as unknown as {
+			plugins?: {
+				installPlugin?: (
+					repo: string, version: string,
+					manifest: { id: string; name: string },
+				) => Promise<boolean>;
+			};
+		}).plugins;
+		if (!target || !plugins?.installPlugin) {
+			new Notice(this.t('pluginUpdateFailed'));
+			this.openSettingsTab('community-plugins');
+			return;
+		}
+		void plugins.installPlugin(
+			'lambda23kimi/lambda23-notia', target,
+			{ id: this.manifest.id, name: this.manifest.name },
+		).then((ok) => {
+			if (ok) {
+				new Notice(this.t('pluginUpdated',
+					{ version: target }));
+			} else {
+				new Notice(this.t('pluginUpdateFailed'));
+				this.openSettingsTab('community-plugins');
+			}
+		}).catch(() => {
+			new Notice(this.t('pluginUpdateFailed'));
+			this.openSettingsTab('community-plugins');
+		});
+	}
+
+	private openSettingsTab(tabId: string): void {
+		const setting = (this.app as unknown as {
+			setting?: {
+				open: () => void;
+				openTabById: (id: string) => void;
+			};
+		}).setting;
+		setting?.open();
+		setting?.openTabById(tabId);
 	}
 
 	/** Companion theme version from its manifest, or null when
@@ -3115,6 +3176,11 @@ export default class NotiaPlugin extends Plugin {
 
 		const doc = view.dom.ownerDocument;
 		const win = doc.defaultView ?? window;
+		// Handle position, captured before anything hides it:
+		// the menu anchors to the grip, Notion-style.
+		const gripRect = this.gutterEl
+			?.querySelector('.notia-block-btn')
+			?.getBoundingClientRect();
 		const root = doc.body.createDiv({
 			cls: 'notia-block-menu',
 			attr: { role: 'menu', tabindex: '-1' },
@@ -3638,13 +3704,34 @@ export default class NotiaPlugin extends Plugin {
 
 		// ── Placement + dismissal ──────────────────────────────────
 		const clampToViewport = (): void => {
-			// Centred in the viewport: the menu is tall, and a
-			// centred panel keeps every item reachable without
-			// hunting along the block's edge.
+			// Notion placement, measured on the real thing: the
+			// menu sits left of the handle with its right edge
+			// ~12px from the grip, vertically centred on the
+			// grip, sliding (never flipping) to keep ~12px from
+			// the viewport's top/bottom. Only when the left side
+			// has no room does it flip to the grip's right.
 			const width = panel.offsetWidth;
 			const height = panel.offsetHeight;
-			const left = Math.max(8, (win.innerWidth - width) / 2);
-			const top = Math.max(8, (win.innerHeight - height) / 2);
+			const margin = 12;
+			const gap = 12;
+			let left: number;
+			let top: number;
+			if (gripRect && gripRect.width > 0) {
+				left = gripRect.left - gap - width;
+				if (left < margin) {
+					left = gripRect.right + gap;
+				}
+				left = Math.max(margin,
+					Math.min(left, win.innerWidth - margin - width));
+				const gripCentre =
+					gripRect.top + gripRect.height / 2;
+				top = gripCentre - height / 2;
+				top = Math.max(margin,
+					Math.min(top, win.innerHeight - margin - height));
+			} else {
+				left = Math.max(margin, (win.innerWidth - width) / 2);
+				top = Math.max(margin, (win.innerHeight - height) / 2);
+			}
 			root.setAttribute('style',
 				`left: ${Math.round(left)}px; top: ${Math.round(top)}px`);
 		};
@@ -5379,6 +5466,13 @@ class NotiaSettingTab extends PluginSettingTab {
 
 	constructor(app: App, private plugin: NotiaPlugin) {
 		super(app, plugin);
+	}
+
+	/** Repaint after the theme was installed/updated from the
+	 * banner button, so it stops reporting a mismatch. */
+	refreshThemeBanner(): void {
+		this.refreshSettingsUi(true);
+		this.legacyRedisplay();
 	}
 
 	/** Every settings open re-checks the theme version; if the
