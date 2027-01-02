@@ -87,9 +87,13 @@ doesn't render. Your note itself is untouched either way.
 - **Block handles** — hover a block in Live Preview for the ⋮⋮
   handle. Drag it and the whole block moves with you: a nested list
   carries its subtree, ordered lists renumber themselves, and Esc
-  cancels mid-drag. Click instead for the menu — move up/down, copy
-  content, copy block link, duplicate, turn into
-  heading/to-do/quote/list, delete. Every edit is a normal editor
+  cancels mid-drag. Click instead for the menu — move up/down, copy content,
+  copy block link, turn into text, headings (levels 1–6),
+  to-do/bulleted/numbered lists, quote, code, math, divider or any
+  of Obsidian's 13 callout types, colour the block's text or
+  background, add a block above/below, select the whole block,
+  delete.
+  Every edit is a normal editor
   transaction, so undo just works. Dragging is desktop-only; on
   mobile the handle follows your caret with 44px touch targets and
   the menu's move up/down does the carrying.
@@ -135,7 +139,9 @@ and where is spelled out in the list above. The **Test connection**
 button in settings sends a synthetic test title and your key to the
 endpoint you configured, no note content.
 Scans only touch what is on screen. On a 5,002-note vault the plugin added about +20 ms to opening a 4,200-line note and +4 ms to note switching vs the theme alone (1.5-CPU VM); opening a Bases view added about +38 ms vs the theme alone; typing and scrolling were unchanged within noise. (Measured on an earlier build of this theme+plugin pair; the current build has not been re-benchmarked yet.) Your Markdown stays
-plain Markdown; uninstall and your notes are exactly as you left them.
+plain Markdown; only colouring a block writes a span class into the
+note, clearing the colour in the menu restores the exact original
+text, and without the plugin it reads as ordinary text.
 
 ## Install
 

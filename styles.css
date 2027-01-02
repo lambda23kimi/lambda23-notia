@@ -339,6 +339,289 @@ body.is-mobile .notia-page-header.has-cover .notia-page-icon {
 .notia-block-btn .svg-icon { width: 16px; height: 16px; }
 body.is-mobile .notia-block-btn { width: 32px; height: 32px; }
 
+/* ─── Block menu ──────────────────────────────────────────────────────
+   Reference layout: quick actions, collapsible Turn into / Add
+   groups, callout + colour submenus, select / link / delete.
+   Styled from native variables so it matches the theme's menus
+   and still looks right under the default theme. */
+.notia-block-menu {
+	position: fixed;
+	z-index: var(--layer-menu, 65);
+	outline: none;
+}
+.notia-block-menu-panel {
+	width: 248px;
+	max-width: calc(100vw - 16px);
+	max-height: calc(100vh - 16px);
+	overflow-y: auto;
+	box-sizing: border-box;
+	padding: 6px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 12px;
+	box-shadow:
+		0 12px 32px rgba(0, 0, 0, 0.14),
+		0 2px 8px rgba(0, 0, 0, 0.08);
+	font-size: 14px;
+	color: var(--text-normal);
+}
+body.theme-dark .notia-block-menu-panel {
+	background: var(--background-elevated, var(--background-primary));
+	box-shadow:
+		0 12px 32px rgba(0, 0, 0, 0.45),
+		0 2px 8px rgba(0, 0, 0, 0.3);
+}
+.notia-block-menu-panel.is-submenu {
+	position: absolute;
+	width: 216px;
+}
+.notia-block-menu-panel.is-submenu.is-overlay {
+	width: 248px;
+	max-width: calc(100vw - 16px);
+}
+body .notia-block-menu button.notia-block-menu-item {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 28px;
+	box-sizing: border-box;
+	padding: 3px 8px;
+	border: none;
+	border-radius: 6px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-normal);
+	font-size: 14px;
+	line-height: 1.3;
+	text-align: left;
+	justify-content: flex-start;
+	font-weight: 400;
+	cursor: pointer;
+}
+body .notia-block-menu button.notia-block-menu-item:hover,
+body .notia-block-menu button.notia-block-menu-item:focus-visible {
+	background: var(--background-modifier-hover);
+	outline: none;
+}
+body .notia-block-menu button.notia-block-menu-item.is-disabled {
+	color: var(--text-faint);
+	cursor: default;
+}
+body .notia-block-menu button.notia-block-menu-item.is-disabled:hover { background: transparent; }
+body .notia-block-menu button.notia-block-menu-item.is-indent { padding-left: 46px; }
+body .notia-block-menu button.notia-block-menu-item.is-submenu-open { background: var(--background-modifier-hover); }
+/* Narrow overlay submenu: the panel beneath dims and stops
+   taking clicks, so only one menu layer is live. */
+.notia-block-menu.has-overlay-submenu .notia-block-menu-panel:not(.is-submenu) {
+	opacity: 0.45;
+	pointer-events: none;
+}
+body .notia-block-menu button.notia-block-menu-item.is-back { display: none; }
+body .notia-block-menu .notia-block-menu-panel.is-overlay button.notia-block-menu-item.is-back {
+	display: flex;
+	font-weight: 600;
+}
+.notia-block-menu-icon {
+	display: flex;
+	flex: 0 0 18px;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-muted);
+}
+.notia-block-menu-icon .svg-icon { width: 17px; height: 17px; }
+.notia-block-menu-label {
+	flex: 1 1 auto;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.notia-block-menu-shortcut {
+	flex: 0 0 auto;
+	color: var(--text-faint);
+	font-size: 12px;
+}
+.notia-block-menu-chevron,
+.notia-block-menu-check {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	color: var(--text-faint);
+}
+.notia-block-menu-chevron .svg-icon,
+.notia-block-menu-check .svg-icon { width: 16px; height: 16px; }
+.notia-block-menu-check { color: var(--text-muted); }
+.notia-block-menu-separator {
+	border-top: 1px solid var(--divider-color, var(--background-modifier-border));
+	margin: 4px 4px;
+}
+body .notia-block-menu button.notia-block-menu-section {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	width: 100%;
+	box-sizing: border-box;
+	padding: 4px 8px 2px;
+	border: none;
+	border-radius: 6px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: 12.5px;
+	line-height: 1.3;
+	text-align: left;
+	justify-content: flex-start;
+	font-weight: 400;
+	cursor: pointer;
+}
+body .notia-block-menu button.notia-block-menu-section:hover,
+body .notia-block-menu button.notia-block-menu-section:focus-visible {
+	background: var(--background-modifier-hover);
+	outline: none;
+}
+.notia-block-menu-section-chevron {
+	display: flex;
+	align-items: center;
+	color: var(--text-faint);
+}
+.notia-block-menu-section-chevron .svg-icon { width: 14px; height: 14px; }
+.notia-block-menu-sublabel {
+	padding: 6px 8px 4px;
+	color: var(--text-muted);
+	font-size: 12.5px;
+}
+.notia-block-menu-swatches {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding: 0 8px 6px;
+}
+body .notia-block-menu button.notia-block-menu-swatch {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	background: transparent;
+	box-shadow: none;
+	cursor: pointer;
+}
+body .notia-block-menu button.notia-block-menu-swatch:hover {
+	background: var(--background-modifier-hover);
+}
+body .notia-block-menu button.notia-block-menu-swatch {
+	position: relative;
+}
+.notia-block-menu-swatch-check {
+	position: absolute;
+	right: -2px;
+	bottom: -2px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background: var(--text-muted);
+	color: var(--background-primary);
+}
+.notia-block-menu-swatch-check .svg-icon { width: 10px; height: 10px; }
+.notia-block-menu-chip {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	border-radius: 6px;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1;
+}
+.notia-block-menu-swatch.is-default .notia-block-menu-chip {
+	position: relative;
+	color: var(--text-normal);
+	border: 1px solid var(--background-modifier-border);
+}
+.notia-block-menu-swatch.is-default .notia-block-menu-chip::after {
+	content: '';
+	position: absolute;
+	left: 3px;
+	right: 3px;
+	top: 50%;
+	border-top: 1.5px solid var(--text-error, #d44c47);
+	transform: rotate(-45deg);
+}
+body.is-mobile .notia-block-menu-panel { width: min(300px, calc(100vw - 16px)); }
+body.is-mobile .notia-block-menu button.notia-block-menu-item { min-height: 44px; }
+body.is-mobile .notia-block-menu button.notia-block-menu-section { min-height: 44px; }
+body.is-mobile .notia-block-menu button.notia-block-menu-swatch { height: 44px; }
+
+/* Callout submenu icons carry Obsidian's own callout colours. */
+.notia-callout-icon-note, .notia-callout-icon-info,
+.notia-callout-icon-todo { color: var(--color-blue, #337ea9); }
+.notia-callout-icon-abstract { color: #2e7d6f; }
+body.theme-dark .notia-callout-icon-abstract { color: #4dab9a; }
+.notia-callout-icon-tip, .notia-callout-icon-success {
+	color: var(--text-success, #448361);
+}
+.notia-callout-icon-question { color: var(--color-yellow, #cb912f); }
+.notia-callout-icon-warning { color: var(--text-warning, #d9730d); }
+.notia-callout-icon-failure, .notia-callout-icon-danger,
+.notia-callout-icon-bug { color: var(--text-error, #d44c47); }
+.notia-callout-icon-example { color: var(--color-purple, #9065b0); }
+.notia-callout-icon-quote { color: var(--text-muted); }
+
+/* ─── Block text / background colour ──────────────────────────────────
+   Written into the note as one span class pair; clearing the colour
+   restores the exact original Markdown. Notion's palette, with
+   dark-mode values so coloured text stays readable. */
+.notia-tc-gray { color: #787774; }
+.notia-tc-brown { color: #9f6b53; }
+.notia-tc-orange { color: #d9730d; }
+.notia-tc-yellow { color: #cb912f; }
+.notia-tc-green { color: #448361; }
+.notia-tc-blue { color: #337ea9; }
+.notia-tc-purple { color: #9065b0; }
+.notia-tc-pink { color: #c14c8a; }
+.notia-tc-red { color: #d44c47; }
+.notia-bg-gray { background: #f1f1ef; }
+.notia-bg-brown { background: #f4eeee; }
+.notia-bg-orange { background: #fbecdd; }
+.notia-bg-yellow { background: #fbf3db; }
+.notia-bg-green { background: #edf3ec; }
+.notia-bg-blue { background: #e7f3f8; }
+.notia-bg-purple { background: #f6f3f9; }
+.notia-bg-pink { background: #faf1f5; }
+.notia-bg-red { background: #fdebec; }
+body.theme-dark .notia-tc-gray { color: #9b9b9b; }
+body.theme-dark .notia-tc-brown { color: #ba856f; }
+body.theme-dark .notia-tc-orange { color: #c77d48; }
+body.theme-dark .notia-tc-yellow { color: #ca9849; }
+body.theme-dark .notia-tc-green { color: #529e72; }
+body.theme-dark .notia-tc-blue { color: #5e87c5; }
+body.theme-dark .notia-tc-purple { color: #9d68d3; }
+body.theme-dark .notia-tc-pink { color: #d15796; }
+body.theme-dark .notia-tc-red { color: #df5452; }
+body.theme-dark .notia-bg-gray { background: #2f2f2f; }
+body.theme-dark .notia-bg-brown { background: #4a3228; }
+body.theme-dark .notia-bg-orange { background: #5c3b23; }
+body.theme-dark .notia-bg-yellow { background: #564328; }
+body.theme-dark .notia-bg-green { background: #243d30; }
+body.theme-dark .notia-bg-blue { background: #143a4e; }
+body.theme-dark .notia-bg-purple { background: #3c2d49; }
+body.theme-dark .notia-bg-pink { background: #4e2c3c; }
+body.theme-dark .notia-bg-red { background: #6e3630; }
+span[class*='notia-bg-'] {
+	border-radius: 3px;
+	padding: 0.08em 0.18em;
+	box-decoration-break: clone;
+	-webkit-box-decoration-break: clone;
+}
+
 /* Empty-page placeholder (CM6 widget line) */
 .notia-empty-hint {
 	color: var(--text-muted);

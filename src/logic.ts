@@ -250,10 +250,14 @@ export function parseIconValue(raw: unknown): IconValue {
 
 // ─── Block transforms (pure text in, text out) ───────────────────────
 
-export type BlockKind = 'text' | 'h1' | 'h2' | 'h3' | 'todo' | 'quote' | 'bullet';
+export type BlockKind =
+	| 'text' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
+	| 'todo' | 'quote' | 'bullet'
+	| 'ordered' | 'code' | 'math' | 'divider';
 
-const BLOCK_PREFIX: Record<BlockKind, string> = {
-	text: '', h1: '# ', h2: '## ', h3: '### ', todo: '- [ ] ', quote: '> ', bullet: '- ',
+const BLOCK_PREFIX: Partial<Record<BlockKind, string>> = {
+	text: '', h1: '# ', h2: '## ', h3: '### ', h4: '#### ',
+	h5: '##### ', h6: '###### ', todo: '- [ ] ', quote: '> ', bullet: '- ',
 };
 
 /** Strip an existing block marker (heading/list/quote/task) from a line. */
@@ -266,11 +270,13 @@ export function stripBlockMarker(line: string): string {
 		.replace(/^(\s*)\d+[.)]\s+/, '$1');
 }
 
-/** Convert one line to another block kind, keeping its indentation. */
+/** Convert one line to another block kind, keeping its indentation.
+ * Whole-block kinds (code/math/divider/ordered) go through
+ * convertBlockLines; here they degrade to plain text. */
 export function convertBlockLine(line: string, kind: BlockKind): string {
 	const indent = /^(\s*)/.exec(line)?.[1] ?? '';
 	const body = stripBlockMarker(line).trimStart();
-	return indent + BLOCK_PREFIX[kind] + body;
+	return indent + (BLOCK_PREFIX[kind] ?? '') + body;
 }
 
 /**
@@ -416,15 +422,375 @@ function fenceRange(lines: readonly string[], lineIndex: number): [number, numbe
 	return marker === '$$' ? [start, start] : [start, lines.length - 1];
 }
 
+const CALLOUT_HEAD = /^(\s*>\s*)\[!([A-Za-z]+)\]([+-]?)[ \t]?(.*)$/;
+const FENCE_LINE = /^\s*(```|~~~)/;
+const DIVIDER_LINE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+
+/** Body lines of a block with its container removed: callout/quote
+ * `>` prefixes, code/math fences. A divider has no body. Other
+ * blocks pass through unchanged (markers are stripped per line by
+ * the caller). */
+export function unwrapBlockLines(lines: readonly string[]): string[] {
+	const first = lines.find((line) => line.trim()) ?? '';
+	if (lines.length === 1 && DIVIDER_LINE.test(first)) return [''];
+	if (FENCE_LINE.test(first)) {
+		const body = lines.slice(lines.indexOf(first) + 1);
+		if (body.length && FENCE_LINE.test(body[body.length - 1] ?? '')) {
+			body.pop();
+		}
+		return body.length ? body : [''];
+	}
+	if (first.trim().startsWith('$$')) {
+		const joined = lines.join('\n').trim();
+		// Only a block that is entirely display math unwraps;
+		// `$$x$$ and words` is a paragraph with inline math.
+		if (joined.endsWith('$$') && joined.length >= 4) {
+			const inner = joined.slice(2, -2);
+			return inner.trim()
+				? inner.replace(/^\n|\n$/g, '').split('\n') : [''];
+		}
+		return [...lines];
+	}
+	// Setext heading: the underline is the marker, not content.
+	if (lines.length >= 2
+		&& isSetextUnderline(lines[lines.length - 1] ?? '')
+		&& (lines[0] ?? '').trim()
+		&& !/^\s*>/.test(lines[0] ?? '')) {
+		return lines.slice(0, -1);
+	}
+	const nonBlank = lines.filter((line) => line.trim());
+	if (nonBlank.length && nonBlank.every((line) => /^\s*>/.test(line))) {
+		const head = CALLOUT_HEAD.exec(lines[0] ?? '');
+		const body = lines.slice(head ? 1 : 0)
+			.map((line) => line.replace(/^\s*>\s?/, ''));
+		const title = head?.[4]?.trim() ?? '';
+		// A custom callout title is content too; keep it as the
+		// first body line so converting away loses nothing.
+		if (title) body.unshift(title);
+		return body.length ? body : [''];
+	}
+	return [...lines];
+}
+
+/** Is this block a fenced code/math container whose body lines are
+ * literal content (markers inside are text, not structure)? */
+function fencedKind(lines: readonly string[]): 'code' | 'math' | null {
+	const first = lines.find((line) => line.trim()) ?? '';
+	if (FENCE_LINE.test(first)) return 'code';
+	const joined = lines.join('\n').trim();
+	if (joined.startsWith('$$') && joined.endsWith('$$')
+		&& joined.length >= 4) return 'math';
+	return null;
+}
+
 /** Convert every non-blank line of a block (headings: first line only,
  * the rest keep their text — a heading cannot span lines). */
+/** The block kind a menu should mark as current, or null. */
+export function blockKindOf(lines: string[]): BlockKind | null {
+	const first = lines.find((line) => line.trim()) ?? '';
+	if (!first.trim()) return null;
+	if (/^\s*(```|~~~)/.test(first)) return 'code';
+	if (lines.length === 1
+		&& /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(first)) return 'divider';
+	if (first.trim() === '$$') return 'math';
+	const heading = /^\s*(#{1,6})\s+/.exec(first);
+	if (heading) {
+		const level = (heading[1] ?? '').length;
+		return `h${level}` as BlockKind;
+	}
+	if (/^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s/.test(first)) return 'todo';
+	if (/^\s*\d+[.)]\s+/.test(first)) return 'ordered';
+	if (/^\s*[-*+]\s+/.test(first)) return 'bullet';
+	if (/^\s*>/.test(first)) return 'quote';
+	return 'text';
+}
+
 export function convertBlockLines(
 	lines: readonly string[], kind: BlockKind,
 ): string[] {
-	if (kind === 'h1' || kind === 'h2' || kind === 'h3') {
-		return lines.map((line, i) => (i === 0 ? convertBlockLine(line, kind) : line));
+	if (kind === 'divider') return ['---'];
+	const source = fencedKind(lines);
+	// Converting a code/math block to itself is a no-op, so the
+	// language tag and literal content survive untouched.
+	if (source && source === kind) return [...lines];
+	const body = unwrapBlockLines(lines);
+	// Fenced bodies are literal: `# comment` inside code is text,
+	// so prefixes are added without stripping markers first.
+	const literal = source !== null;
+	if (kind === 'code' || kind === 'math') {
+		const fence = kind === 'code' ? '```' : '$$';
+		const inner = literal
+			? body : body.map((line) => stripBlockMarker(line));
+		return [fence, ...(inner.length ? inner : ['']), fence];
 	}
-	return lines.map((line) => (line.trim() ? convertBlockLine(line, kind) : line));
+	if (kind.startsWith('h') && kind.length === 2) {
+		const prefix = BLOCK_PREFIX[kind] ?? '';
+		return body.map((line, i) => {
+			if (i > 0) return line;
+			return literal ? prefix + line : convertBlockLine(line, kind);
+		});
+	}
+	if (kind === 'ordered') {
+		// Numbering restarts per indent level: nested items count
+		// among themselves, not across the whole block.
+		const counters = new Map<string, number>();
+		return body.map((line) => {
+			if (!line.trim()) return line;
+			const indent = /^(\s*)/.exec(line)?.[1] ?? '';
+			for (const key of [...counters.keys()]) {
+				if (key.length > indent.length) counters.delete(key);
+			}
+			const n = (counters.get(indent) ?? 0) + 1;
+			counters.set(indent, n);
+			const text = literal
+				? line.trimStart()
+				: stripBlockMarker(line).trimStart();
+			return `${indent}${n}. ${text}`;
+		});
+	}
+	if (kind === 'quote') {
+		return body.map((line) => {
+			if (!line.trim()) return '>';
+			return literal ? `> ${line}` : convertBlockLine(line, kind);
+		});
+	}
+	if (literal) {
+		const prefix = BLOCK_PREFIX[kind] ?? '';
+		return body.map((line) => (line.trim() ? prefix + line : line));
+	}
+	return body.map((line) => (line.trim() ? convertBlockLine(line, kind) : line));
+}
+
+// ─── Callouts (Obsidian's official types) ────────────────────────────
+
+/** The 13 primary callout types Obsidian ships, with the icon the
+ * app itself uses and the aliases that resolve to the same type. */
+export const CALLOUT_TYPES = [
+	{ id: 'note', icon: 'pencil', aliases: [] },
+	{ id: 'abstract', icon: 'clipboard-list', aliases: ['summary', 'tldr'] },
+	{ id: 'info', icon: 'info', aliases: [] },
+	{ id: 'todo', icon: 'check-circle-2', aliases: [] },
+	{ id: 'tip', icon: 'flame', aliases: ['hint', 'important'] },
+	{ id: 'success', icon: 'check', aliases: ['check', 'done'] },
+	{ id: 'question', icon: 'help-circle', aliases: ['help', 'faq'] },
+	{ id: 'warning', icon: 'alert-triangle', aliases: ['caution', 'attention'] },
+	{ id: 'failure', icon: 'x', aliases: ['fail', 'missing'] },
+	{ id: 'danger', icon: 'zap', aliases: ['error'] },
+	{ id: 'bug', icon: 'bug', aliases: [] },
+	{ id: 'example', icon: 'list', aliases: [] },
+	{ id: 'quote', icon: 'quote', aliases: ['cite'] },
+] as const;
+
+export type CalloutType = (typeof CALLOUT_TYPES)[number]['id'];
+
+/** Primary callout type of a block (aliases resolved), or null. */
+export function calloutTypeOf(lines: readonly string[]): CalloutType | null {
+	const head = CALLOUT_HEAD.exec(lines[0] ?? '');
+	if (!head) return null;
+	const raw = (head[2] ?? '').toLowerCase();
+	for (const type of CALLOUT_TYPES) {
+		if (type.id === raw
+			|| (type.aliases as readonly string[]).includes(raw)) {
+			return type.id;
+		}
+	}
+	return null;
+}
+
+/** Turn a block into a callout of the given type. An existing
+ * callout only changes its type token — title, fold state and body
+ * stay exactly as they were. */
+export function convertToCallout(
+	lines: readonly string[], type: CalloutType,
+): string[] {
+	const head = CALLOUT_HEAD.exec(lines[0] ?? '');
+	if (head) {
+		const title = head[4] ?? '';
+		return [
+			`${head[1]}[!${type}]${head[3]}${title ? ` ${title}` : ''}`,
+			...lines.slice(1),
+		];
+	}
+	// Body structure survives: a list inside a quote stays a list
+	// inside the callout, code stays literal. Only a heading
+	// marker comes off — it becomes the callout's first line.
+	const body = unwrapBlockLines(lines)
+		.map((line) => line.replace(/^(\s*)#{1,6}\s+/, '$1'));
+	const quoted = body.map((line) => (line.trim() ? `> ${line}` : '>'));
+	return [`> [!${type}]`, ...(quoted.length ? quoted : ['>'])];
+}
+
+// ─── Block colour (text / background) ────────────────────────────────
+
+export const BLOCK_COLORS = [
+	'gray', 'brown', 'orange', 'yellow', 'green',
+	'blue', 'purple', 'pink', 'red',
+] as const;
+
+export type BlockColor = (typeof BLOCK_COLORS)[number];
+export type ColorDimension = 'text' | 'background';
+
+const COLOR_SPAN = /^<span class="([^"]*)">([\s\S]*)<\/span>$/;
+const LINE_PREFIX =
+	/^(\s*(?:#{1,6}[ \t]+|>[ \t]?(?:\[![A-Za-z]+\][+-]?[ \t]?)?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d+[.)][ \t]+)?)([\s\S]*)$/;
+
+function parseColorSpan(body: string): {
+	text: BlockColor | null; background: BlockColor | null; inner: string;
+} {
+	const match = COLOR_SPAN.exec(body.trim());
+	if (!match) return { text: null, background: null, inner: body };
+	const classes = (match[1] ?? '').split(/\s+/);
+	const pick = (prefix: string): BlockColor | null => {
+		const found = classes.find((cls) => cls.startsWith(prefix))
+			?.slice(prefix.length);
+		return (BLOCK_COLORS as readonly string[]).includes(found ?? '')
+			? found as BlockColor : null;
+	};
+	const text = pick('notia-tc-');
+	const background = pick('notia-bg-');
+	// Only our own colour spans are unwrapped; foreign HTML stays.
+	if (!text && !background) return { text: null, background: null, inner: body };
+	if (classes.some((cls) =>
+		!cls.startsWith('notia-tc-') && !cls.startsWith('notia-bg-'))) {
+		return { text: null, background: null, inner: body };
+	}
+	return { text, background, inner: match[2] ?? '' };
+}
+
+/** Colour currently applied to a block in one dimension, if any. */
+export function blockColorOf(
+	lines: readonly string[], dimension: ColorDimension,
+): BlockColor | null {
+	for (const line of lines) {
+		const body = LINE_PREFIX.exec(line)?.[2] ?? '';
+		const parsed = parseColorSpan(body);
+		const value = dimension === 'text' ? parsed.text : parsed.background;
+		if (value) return value;
+	}
+	return null;
+}
+
+/** Can this block be coloured without breaking its construct?
+ * Fences, math, dividers, tables, embeds and raw HTML cannot. */
+export function blockColorable(lines: readonly string[]): boolean {
+	const first = lines.find((line) => line.trim()) ?? '';
+	if (!first.trim()) return false;
+	const tableLike = /^\s*\|/.test(first)
+		|| (first.includes('|') && lines.length > 1
+			&& /^\s*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?\s*$/
+				.test(lines[1] ?? ''));
+	return !FENCE_LINE.test(first)
+		&& !first.trim().startsWith('$$')
+		&& !(lines.length === 1 && DIVIDER_LINE.test(first))
+		&& !tableLike
+		&& !/^\s*!\[/.test(first)
+		// Raw HTML is out, but our own colour span must stay
+		// colourable so it can be changed and cleared.
+		&& !(/^\s*</.test(first)
+			&& !/^\s*<span class="notia-(?:tc|bg)-/.test(first));
+}
+
+/** Apply (or clear, with null) a text/background colour on every
+ * content line of a block. The other dimension is preserved, and
+ * the colour lives in one span class pair so clearing restores the
+ * exact original Markdown. Fence/divider lines are left alone. */
+export function applyBlockColor(
+	lines: readonly string[],
+	dimension: ColorDimension,
+	color: BlockColor | null,
+): string[] {
+	if (!blockColorable(lines)) return [...lines];
+	return lines.map((line) => {
+		if (!line.trim() || FENCE_LINE.test(line)
+			|| DIVIDER_LINE.test(line) || line.trim() === '$$') {
+			return line;
+		}
+		const parts = LINE_PREFIX.exec(line);
+		if (!parts) return line;
+		const prefix = parts[1] ?? '';
+		// A trailing block id stays outside the span: inside, it
+		// stops being a block id and existing links silently break.
+		// Extract it before parsing so an already-coloured line
+		// (span + id) still parses and clears exactly.
+		let rawBody = parts[2] ?? '';
+		let suffix = '';
+		const idMatch = /(?:^|[ \t])(\^[A-Za-z0-9-]+)[ \t]*$/.exec(rawBody);
+		if (idMatch?.[1] && rawBody.trim() !== idMatch[1]) {
+			suffix = ` ${idMatch[1]}`;
+			rawBody = rawBody.slice(0, idMatch.index).trimEnd();
+		}
+		const parsed = parseColorSpan(rawBody);
+		if (!parsed.inner.trim()) return line;
+		const inner = parsed.inner;
+		if (!inner.trim()) return line;
+		const text = dimension === 'text' ? color : parsed.text;
+		const background = dimension === 'background'
+			? color : parsed.background;
+		if (!text && !background) return prefix + inner + suffix;
+		const classes = [
+			text ? `notia-tc-${text}` : '',
+			background ? `notia-bg-${background}` : '',
+		].filter(Boolean).join(' ');
+		return `${prefix}<span class="${classes}">${inner}</span>${suffix}`;
+	});
+}
+
+/** Insert a fresh empty paragraph directly above/below a block,
+ * reusing an existing blank separator instead of stacking blanks.
+ * Returns the new lines and the caret line (the empty paragraph). */
+/**
+ * Insert a divider below the block ending at `endLine`, keeping the
+ * block itself untouched. Blank separators are added only where the
+ * neighbouring line is not already blank.
+ */
+export function insertDividerBelow(
+	lines: readonly string[], endLine: number,
+): string[] {
+	const next = lines[endLine + 1];
+	const insert = next === undefined
+		? ['', '---', '']
+		: next.trim() ? ['', '---', ''] : ['', '---'];
+	return [
+		...lines.slice(0, endLine + 1),
+		...insert,
+		...lines.slice(endLine + 1),
+	];
+}
+
+export function insertBlankBlock(
+	lines: readonly string[], start: number, end: number,
+	where: 'above' | 'below',
+): { lines: string[]; caretLine: number } {
+	if (where === 'above') {
+		// Existing blank separator above: it becomes the gap above
+		// the new paragraph, so only caret + gap below are added.
+		if (start === 0 || !(lines[start - 1] ?? '').trim()) {
+			return {
+				lines: [...lines.slice(0, start), '', '', ...lines.slice(start)],
+				caretLine: start,
+			};
+		}
+		return {
+			lines: [...lines.slice(0, start), '', '', '', ...lines.slice(start)],
+			caretLine: start + 1,
+		};
+	}
+	if (end + 1 >= lines.length) {
+		return {
+			lines: [...lines.slice(0, end + 1), '', ''],
+			caretLine: end + 2,
+		};
+	}
+	if (!(lines[end + 1] ?? '').trim()) {
+		return {
+			lines: [...lines.slice(0, end + 2), '', '', ...lines.slice(end + 2)],
+			caretLine: end + 2,
+		};
+	}
+	return {
+		lines: [...lines.slice(0, end + 1), '', '', '', ...lines.slice(end + 1)],
+		caretLine: end + 2,
+	};
 }
 
 /**

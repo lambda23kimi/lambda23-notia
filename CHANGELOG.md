@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.0
+
+Paired release: theme 0.7.0 + plugin 0.7.0 — update both together.
+
+- **Block menu, rebuilt**: clicking the ⋮⋮ handle now opens a
+  centred menu. Turn into covers text, headings 1–6, to-do,
+  bulleted and numbered lists, quote, code, math, divider
+  (inserted below the block, never replacing it) and callouts —
+  all 13 official callout types in a submenu. The current type
+  is checked, the way Notion does it.
+- **Colour**: text and background colour in nine colours each,
+  written into the Markdown as a span class and removed exactly
+  when cleared. Tables, embeds, raw HTML and code blocks are
+  left alone.
+- **Add above/below, select whole block, copy content, copy
+  block link, delete** — all in the same menu, all undoable.
+- **Theme fixes**: readable line length is honoured again in
+  reading view; bare URLs are full blue and links in done tasks
+  are grey with a single strikethrough; cover offset recomputes
+  when readable line length toggles.
+- **Settings**: the theme version is rechecked on every settings
+  open, and the install buttons work again.
+
 ## 0.6.0
 
 Paired release: theme 0.6.0 + plugin 0.6.0. From this version the

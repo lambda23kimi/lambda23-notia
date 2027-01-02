@@ -1,6 +1,6 @@
 import * as obsidianModule from 'obsidian';
 import {
-	App, EditorSuggest, getLanguage, MarkdownView, Menu, Modal, Notice,
+	App, EditorSuggest, getLanguage, MarkdownView, Modal, Notice,
 	Platform, Plugin, PluginSettingTab, requestUrl,
 	Setting, setIcon, TFile,
 } from 'obsidian';
@@ -15,9 +15,11 @@ import {
 } from './i18n';
 import type { SupportedLanguage, TranslationKey } from './i18n';
 import {
-	blockIdOnOwnLine, blockRange, buildDragBlocks, convertBlockLines,
+	applyBlockColor, blockColorable, blockColorOf, BLOCK_COLORS,
+	blockIdOnOwnLine, blockRange, buildDragBlocks, CALLOUT_TYPES,
+	blockKindOf, calloutTypeOf, convertBlockLines, convertToCallout,
 	COVER_GRADIENTS, COVER_KEYS,
-	dragBlockAt, ICON_KEYS,
+	dragBlockAt, ICON_KEYS, insertBlankBlock, insertDividerBelow,
 	isInFencedBlock, isSelectKey, isSystemKey, minimalTextEdit, moveBlockStep,
 	parseCoverValue,
 	stripBlockId,
@@ -27,7 +29,9 @@ import {
 	coverPositionAfterDrag,
 	fileTypeIconName, headingAnchorText, compareVersions,
 } from './logic';
-import type { BlockKind } from './logic';
+import type {
+	BlockColor, BlockKind, CalloutType, ColorDimension,
+} from './logic';
 import { EMOJI_GROUPS } from './emoji-data';
 import { BlockDragController, blockDragDecorations } from './block-drag';
 import {
@@ -52,6 +56,20 @@ import type {
 } from './auto-emoji';
 
 type PageFont = 'default' | 'serif' | 'mono';
+
+const CALLOUT_LABEL_KEYS: Record<CalloutType, TranslationKey> = {
+	note: 'calloutNote', abstract: 'calloutAbstract', info: 'calloutInfo',
+	todo: 'calloutTodo', tip: 'calloutTip', success: 'calloutSuccess',
+	question: 'calloutQuestion', warning: 'calloutWarning',
+	failure: 'calloutFailure', danger: 'calloutDanger', bug: 'calloutBug',
+	example: 'calloutExample', quote: 'calloutQuote',
+};
+
+const COLOR_LABEL_KEYS: Record<BlockColor, TranslationKey> = {
+	gray: 'colorGray', brown: 'colorBrown', orange: 'colorOrange',
+	yellow: 'colorYellow', green: 'colorGreen', blue: 'colorBlue',
+	purple: 'colorPurple', pink: 'colorPink', red: 'colorRed',
+};
 
 interface BlockSnapshot {
 	text: string;
@@ -145,6 +163,8 @@ export default class NotiaPlugin extends Plugin {
 	private hideTimers: Partial<Record<ChromeBar, number>> = {};
 	private pinnedByFocus = new Set<ChromeBar>();
 	private gutterEl: HTMLElement | null = null;
+	private blockMenuEl: HTMLElement | null = null;
+	private blockMenuCleanup: (() => void) | null = null;
 	private gutterView: EditorView | null = null;
 	private gutterLine = -1;
 	private gutterText = '';
@@ -152,6 +172,12 @@ export default class NotiaPlugin extends Plugin {
 	private revealTimers: Partial<Record<ChromeBar, number>> = {};
 	private coverObserver: ResizeObserver | null = null;
 	private coverObserved = new WeakSet<HTMLElement>();
+	/** Cover header parent (sizer / cm-content) -> its pane, so a
+	 * parent resize can recompute the cover offset for that pane. */
+	private coverParentPane = new WeakMap<HTMLElement, HTMLElement>();
+	/** Last seen width per observed element: height-only changes
+	 * (typing, scrolling content growth) never move the cover. */
+	private coverWidths = new WeakMap<HTMLElement, number>();
 	private rectCache = new WeakMap<Element, { rect: DOMRect; at: number }>();
 	private basenameCache: Map<string, TFile[]> | null = null;
 	private themeHintTimer: number | null = null;
@@ -196,7 +222,10 @@ export default class NotiaPlugin extends Plugin {
 		const revealTab = () => window.setTimeout(() => this.revealActiveTab(), 0);
 		this.registerEvent(this.app.workspace.on('layout-change', revealTab));
 		this.registerEvent(this.app.workspace.on('active-leaf-change', revealTab));
+		this.registerEvent(this.app.workspace.on('active-leaf-change',
+			() => this.closeBlockMenu()));
 		this.registerEvent(this.app.workspace.on('file-open', () => {
+			this.closeBlockMenu();
 			refresh();
 			this.queueScan('pills');
 			this.closeBreadcrumbTools();
@@ -326,11 +355,44 @@ export default class NotiaPlugin extends Plugin {
 			|| customCss?.theme === 'lambda23-notia';
 	}
 
-	/** Open the companion theme's install page in Obsidian.
-	 * For an installed theme this is its community page, where
-	 * the update button lives. */
+	/** Open the companion theme's page in Obsidian's theme
+	 * browser, where install/update lives. window.open() on an
+	 * obsidian:// URL silently does nothing inside the app, so
+	 * click a real anchor (the app intercepts protocol links)
+	 * and, if no settings surface opened, land the user on
+	 * Settings → Appearance, one click from Manage themes. */
 	openThemeInstall(): void {
-		window.open('obsidian://show-theme?id=lambda23-notia');
+		this.openCommunityPage(
+			'obsidian://show-theme?id=lambda23-notia', 'appearance');
+	}
+
+	/** Same, for this plugin's community page. */
+	openPluginInstall(): void {
+		this.openCommunityPage(
+			'obsidian://show-plugin?id=lambda-notia',
+			'community-plugins');
+	}
+
+	private openCommunityPage(url: string, settingsTab: string): void {
+		const anchor = document.body.createEl('a', { href: url });
+		anchor.click();
+		anchor.remove();
+		window.setTimeout(() => {
+			const setting = (this.app as unknown as {
+				setting?: {
+					isOpen?: boolean;
+					open: () => void;
+					openTabById: (id: string) => void;
+				};
+			}).setting;
+			// The protocol link opens the browser inside Settings;
+			// if that already happened, leave it alone. Otherwise
+			// open the relevant settings tab as the fallback.
+			if (setting && !setting.isOpen) {
+				setting.open();
+				setting.openTabById(settingsTab);
+			}
+		}, 700);
 	}
 
 	/** Companion theme version from its manifest, or null when
@@ -353,15 +415,39 @@ export default class NotiaPlugin extends Plugin {
 				// Not installed under this folder name; try next.
 			}
 		}
+		// Unreadable now means unknown: drop any cached version
+		// so a deleted manifest stops nagging with the old value.
+		this.themeVersion = null;
 		return null;
 	}
 
 	/** True when the active companion theme is older than this
 	 * plugin. Unknown version (unreadable manifest) never nags. */
 	themeOutdated(): boolean {
-		return this.notiaThemeActive()
-			&& this.themeVersion !== null
-			&& compareVersions(this.themeVersion, this.manifest.version) < 0;
+		return this.themeMismatch() === 'theme-old';
+	}
+
+	/** Pairing state. Theme and plugin share one version number,
+	 * so any difference is a mismatch, in either direction. */
+	themeMismatch(): 'missing' | 'theme-old' | 'plugin-old'
+		| 'ok' | 'unknown' {
+		if (!this.notiaThemeActive()) return 'missing';
+		if (this.themeVersion === null) return 'unknown';
+		const cmp = compareVersions(
+			this.themeVersion, this.manifest.version);
+		if (cmp < 0) return 'theme-old';
+		if (cmp > 0) return 'plugin-old';
+		return 'ok';
+	}
+
+	/** Re-read the theme version from disk. Returns true when
+	 * the pairing state changed, so callers can re-render.
+	 * Called on every settings open: the load-time cache goes
+	 * stale the moment the user updates one side. */
+	async refreshThemeVersion(): Promise<boolean> {
+		const before = this.themeMismatch();
+		await this.readThemeVersion();
+		return this.themeMismatch() !== before;
 	}
 
 	/** One notice per plugin version when the theme lags behind,
@@ -480,6 +566,7 @@ export default class NotiaPlugin extends Plugin {
 		this.setBodyVar('--notia-tabbar-h', null);
 		this.blockDrag?.destroy();
 		this.blockDrag = null;
+		this.closeBlockMenu();
 		this.gutterEl?.remove();
 		this.gutterEl = null;
 		const body = document.body;
@@ -498,6 +585,7 @@ export default class NotiaPlugin extends Plugin {
 			(Partial<NotiaSettings> & { coverIcon?: boolean }) | null;
 		this.settings = { ...DEFAULT_SETTINGS, ...(data ?? {}) };
 		delete (this.settings as unknown as Record<string, unknown>)['fullWidth'];
+		delete (this.settings as unknown as Record<string, unknown>)['turnOrder'];
 		// coverIcon split into pageCover + pageIcon: a stored
 		// legacy value seeds both unless the new keys exist.
 		if (data && typeof data.coverIcon === 'boolean') {
@@ -2374,7 +2462,11 @@ export default class NotiaPlugin extends Plugin {
 		if (!this.coverObserver) {
 			this.coverObserver = new ResizeObserver((entries) => {
 				for (const entry of entries) {
-					const pane = entry.target as HTMLElement;
+					const target = entry.target as HTMLElement;
+					const width = Math.round(entry.contentRect.width);
+					if (this.coverWidths.get(target) === width) continue;
+					this.coverWidths.set(target, width);
+					const pane = this.coverParentPane.get(target) ?? target;
 					pane.querySelectorAll<HTMLElement>(
 						'.notia-page-header.has-cover',
 					).forEach((header) => this.sizeCover(header, pane));
@@ -2385,6 +2477,21 @@ export default class NotiaPlugin extends Plugin {
 			this.coverObserved.add(contentEl);
 			this.coverObserver.observe(contentEl);
 		}
+		// The cover offset also depends on where its parent sits
+		// inside the pane. Toggling readable line length moves
+		// the parent without resizing the pane, so watch the
+		// parents too or the cover keeps a stale offset.
+		contentEl.querySelectorAll<HTMLElement>(
+			'.notia-page-header.has-cover',
+		).forEach((header) => {
+			const parent = header.parentElement;
+			if (!parent) return;
+			this.coverParentPane.set(parent, contentEl);
+			if (!this.coverObserved.has(parent)) {
+				this.coverObserved.add(parent);
+				this.coverObserver?.observe(parent);
+			}
+		});
 	}
 
 	private openValueModal(file: TFile, field: 'cover' | 'icon'): void {
@@ -2639,6 +2746,8 @@ export default class NotiaPlugin extends Plugin {
 		grip.setAttribute('data-tooltip', this.t('blockDragHint'));
 		setIcon(grip, 'grip-vertical');
 		grip.addEventListener('mousedown', (evt) => {
+			// Menu open: the click toggles it closed, no drag.
+			if (this.blockMenuEl) return;
 			this.blockDrag?.begin(evt, this.gutterView, this.gutterLine);
 		});
 		grip.addEventListener('click', (evt) => {
@@ -2647,7 +2756,7 @@ export default class NotiaPlugin extends Plugin {
 				evt.stopPropagation();
 				return;
 			}
-			this.openBlockMenu(evt);
+			this.openBlockMenu();
 		});
 		this.gutterEl = gutter;
 		return gutter;
@@ -2659,6 +2768,9 @@ export default class NotiaPlugin extends Plugin {
 	}
 
 	private showGutterForLine(view: EditorView, lineNumber: number): void {
+		// While the block menu is open its target block is frozen;
+		// hovering other lines must not retarget the handle.
+		if (this.blockMenuEl) return;
 		const doc = view.state.doc;
 		if (lineNumber < 1 || lineNumber > doc.lines) return this.hideGutter();
 		const line = doc.line(lineNumber);
@@ -2789,10 +2901,16 @@ export default class NotiaPlugin extends Plugin {
 
 	private blockText(view: EditorView): BlockSnapshot | null {
 		if (this.gutterLine < 1) return null;
+		return this.blockAtLine(view, this.gutterLine);
+	}
+
+	private blockAtLine(
+		view: EditorView, lineNumber: number,
+	): BlockSnapshot | null {
 		const doc = view.state.doc;
+		if (lineNumber < 1 || lineNumber > doc.lines) return null;
 		const lines = doc.toString().split('\n');
-		const startLine = this.gutterLine - 1;
-		const [start, end] = this.blockBounds(lines, startLine);
+		const [start, end] = this.blockBounds(lines, lineNumber - 1);
 		const from = doc.line(start + 1).from;
 		const to = doc.line(end + 1).to;
 		return {
@@ -2944,7 +3062,29 @@ export default class NotiaPlugin extends Plugin {
 		));
 	}
 
-	private openBlockMenu(evt: MouseEvent): void {
+	/** Close the block menu and drop every listener it registered. */
+	private closeBlockMenu(): void {
+		this.blockMenuCleanup?.();
+		this.blockMenuCleanup = null;
+		this.blockMenuEl?.remove();
+		this.blockMenuEl = null;
+	}
+
+	/**
+	 * Block menu, modelled on the reference layout: quick actions,
+	 * a collapsible "Turn into" group (text/headings/lists/quote/
+	 * code/math/divider plus a callout submenu with every official
+	 * type), colour (submenu), an "Add" group expanded by
+	 * default, then select whole block, copy block link and
+	 * delete, centred in the viewport. The native
+	 * Menu API has no sections or submenus, so this is a small
+	 * custom popover styled to match the theme's menus.
+	 */
+	private openBlockMenu(): void {
+		if (this.blockMenuEl) {
+			this.closeBlockMenu();
+			return;
+		}
 		const view = this.gutterView;
 		if (!view) return;
 		const block = this.blockText(view);
@@ -2960,131 +3100,649 @@ export default class NotiaPlugin extends Plugin {
 			this.hideGutter();
 			return true;
 		};
-		// Snapshot the lines now: opening the menu moves the pointer off
-		// the editor and hides the gutter, so actions must never read
-		// gutterLine again after this point.
+		// Snapshot the lines now: opening the menu moves the pointer
+		// off the editor and hides the gutter, so actions must never
+		// read gutterLine again after this point.
 		const lines = view.state.doc.toString().split('\n');
+		const blockLines = lines.slice(block.startLine, block.endLine + 1);
 		const canUp = !!moveBlockStep(
 			lines, block.startLine, -1, this.indentUnitChars(),
 		);
 		const canDown = !!moveBlockStep(
 			lines, block.startLine, 1, this.indentUnitChars(),
 		);
-		const menu = new Menu();
-		menu.addItem((item) => item
-			.setTitle(this.t('blockCopy'))
-			.setIcon('copy')
-			.onClick(() => {
-				if (stale()) return;
+		const colorable = blockColorable(blockLines);
+
+		const doc = view.dom.ownerDocument;
+		const win = doc.defaultView ?? window;
+		const root = doc.body.createDiv({
+			cls: 'notia-block-menu',
+			attr: { role: 'menu', tabindex: '-1' },
+		});
+		const panel = root.createDiv({ cls: 'notia-block-menu-panel' });
+		const sub = root.createDiv({
+			cls: 'notia-block-menu-panel is-submenu',
+		});
+		sub.hide();
+		this.blockMenuEl = root;
+		let subKind: 'callout' | 'color' | 'heading' | null = null;
+		let subTimer: number | null = null;
+		let subAnchor: HTMLElement | null = null;
+		let subOpenedAt = 0;
+		let subViaHover = false;
+
+		const close = (): void => this.closeBlockMenu();
+		const run = (action: () => void): void => {
+			close();
+			if (!stale()) action();
+		};
+		/** Replace the block text, offering undo back to the exact
+		 * original (conversion and colour are lossy in markers). */
+		const replaceBlock = (next: string, label: string): void => {
+			if (next === block.text) return;
+			view.dispatch({
+				changes: { from: block.from, to: block.to, insert: next },
+			});
+			view.focus();
+			this.undoNotice(label, () => {
+				const docState = view.state.doc;
+				const endPos = block.from + next.length;
+				if (docState.sliceString(block.from, endPos) !== next) {
+					new Notice(this.t('blockChanged'));
+					return;
+				}
+				view.dispatch({
+					changes: { from: block.from, to: endPos, insert: block.text },
+				});
+				view.focus();
+			});
+		};
+
+		interface MenuItemOptions {
+			icon?: string;
+			iconCls?: string;
+			label: string;
+			shortcut?: string;
+			indent?: boolean;
+			disabled?: boolean;
+			checked?: boolean;
+			submenu?: 'callout' | 'color' | 'heading';
+			onClick?: () => void;
+		}
+		const addItem = (
+			parent: HTMLElement, options: MenuItemOptions,
+		): HTMLButtonElement => {
+			const item = parent.createEl('button', {
+				cls: 'notia-block-menu-item'
+					+ (options.indent ? ' is-indent' : '')
+					+ (options.disabled ? ' is-disabled' : ''),
+				attr: {
+					type: 'button', role: 'menuitem', tabindex: '-1',
+					...(options.disabled
+						? { 'aria-disabled': 'true' } : {}),
+					...(options.submenu
+						? {
+							'aria-haspopup': 'menu',
+							'aria-expanded': 'false',
+						} : {}),
+				},
+			});
+			if (options.icon) {
+				const iconEl = item.createSpan({
+					cls: 'notia-block-menu-icon'
+						+ (options.iconCls ? ` ${options.iconCls}` : ''),
+				});
+				setIcon(iconEl, options.icon);
+			} else if (!options.indent) {
+				item.createSpan({ cls: 'notia-block-menu-icon' });
+			}
+			item.createSpan({
+				cls: 'notia-block-menu-label', text: options.label,
+			});
+			if (options.checked) {
+				const check = item.createSpan({
+					cls: 'notia-block-menu-check',
+				});
+				setIcon(check, 'check');
+			}
+			if (options.shortcut) {
+				item.createSpan({
+					cls: 'notia-block-menu-shortcut',
+					text: options.shortcut,
+				});
+			}
+			if (options.submenu) {
+				const chevron = item.createSpan({
+					cls: 'notia-block-menu-chevron',
+				});
+				setIcon(chevron, 'chevron-right');
+			}
+			if (options.submenu) {
+				const kind = options.submenu;
+				item.addEventListener('mouseenter', () => {
+					if (options.disabled) scheduleCloseSubmenu();
+					else openSubmenu(kind, item, true);
+				});
+				item.addEventListener('click', () => {
+					if (options.disabled) return;
+					// A touch tap synthesises mouseenter then click:
+					// the click must not immediately close what the
+					// hover just opened.
+					if (subKind === kind && sub.isShown() && subViaHover
+						&& Date.now() - subOpenedAt < 500) return;
+					if (subKind === kind && sub.isShown()) closeSubmenu();
+					else openSubmenu(kind, item);
+				});
+			} else {
+				item.addEventListener('mouseenter', () => {
+					scheduleCloseSubmenu();
+				});
+				item.addEventListener('click', () => {
+					if (options.disabled || !options.onClick) return;
+					run(options.onClick);
+				});
+			}
+			return item;
+		};
+		const addSeparator = (parent: HTMLElement): void => {
+			parent.createDiv({ cls: 'notia-block-menu-separator' });
+		};
+		const addSection = (
+			parent: HTMLElement, label: string, expanded: boolean,
+		): HTMLElement => {
+			const header = parent.createEl('button', {
+				cls: 'notia-block-menu-section',
+				attr: {
+					type: 'button', tabindex: '-1',
+					'aria-expanded': String(expanded),
+				},
+			});
+			const chevron = header.createSpan({
+				cls: 'notia-block-menu-section-chevron',
+			});
+			setIcon(chevron, expanded ? 'chevron-down' : 'chevron-right');
+			header.createSpan({ text: label });
+			const body = parent.createDiv({
+				cls: 'notia-block-menu-section-body',
+			});
+			if (!expanded) body.hide();
+			header.addEventListener('click', () => {
+				const open = !body.isShown();
+				body.toggle(open);
+				header.setAttribute('aria-expanded', String(open));
+				setIcon(chevron, open ? 'chevron-down' : 'chevron-right');
+				clampToViewport();
+				if (open) {
+					body.lastElementChild?.scrollIntoView(
+						{ block: 'nearest' });
+				}
+			});
+			header.addEventListener('mouseenter', scheduleCloseSubmenu);
+			return body;
+		};
+
+		const closeSubmenu = (): void => {
+			subKind = null;
+			subAnchor?.removeClass('is-submenu-open');
+			subAnchor?.setAttribute('aria-expanded', 'false');
+			subAnchor = null;
+			root.removeClass('has-overlay-submenu');
+			sub.hide();
+			sub.empty();
+		};
+		panel.addEventListener('scroll', () => {
+			// A flyout submenu is anchored to its row; scrolling
+			// the panel away from it closes it instead of drifting.
+			if (subKind && !sub.hasClass('is-overlay')) {
+				scheduleCloseSubmenu();
+			}
+		}, { passive: true });
+		const scheduleCloseSubmenu = (): void => {
+			if (!subKind) return;
+			if (subTimer) win.clearTimeout(subTimer);
+			subTimer = win.setTimeout(closeSubmenu, 650);
+		};
+		const cancelCloseSubmenu = (): void => {
+			if (subTimer) win.clearTimeout(subTimer);
+			subTimer = null;
+		};
+		panel.addEventListener('mouseleave', scheduleCloseSubmenu);
+		sub.addEventListener('mouseenter', cancelCloseSubmenu);
+		sub.addEventListener('mouseleave', scheduleCloseSubmenu);
+
+		const calloutLabel = (type: CalloutType): string =>
+			this.t(CALLOUT_LABEL_KEYS[type]);
+		const openSubmenu = (
+			kind: 'callout' | 'color' | 'heading', anchor: HTMLElement,
+			viaHover = false,
+		): void => {
+			cancelCloseSubmenu();
+			if (subKind === kind && sub.isShown()) return;
+			subAnchor?.removeClass('is-submenu-open');
+			subAnchor?.setAttribute('aria-expanded', 'false');
+			subKind = kind;
+			subAnchor = anchor;
+			subOpenedAt = Date.now();
+			subViaHover = viaHover;
+			anchor.addClass('is-submenu-open');
+			anchor.setAttribute('aria-expanded', 'true');
+			sub.empty();
+			// Narrow screens: the submenu covers the main panel and
+			// gets a back row; wide screens it flies out beside it.
+			const narrow = win.innerWidth < 720;
+			const back = sub.createEl('button', {
+				cls: 'notia-block-menu-item is-back',
+				attr: { type: 'button', tabindex: '-1' },
+			});
+			const backIcon = back.createSpan({
+				cls: 'notia-block-menu-icon',
+			});
+			setIcon(backIcon, 'chevron-left');
+			back.createSpan({
+				cls: 'notia-block-menu-label',
+				text: kind === 'callout' ? this.t('turnCallout')
+					: kind === 'heading' ? this.t('turnHeading')
+					: this.t('blockColor'),
+			});
+			back.addEventListener('click', closeSubmenu);
+			if (kind === 'heading') {
+				const current = blockKindOf(blockLines);
+				const levels: { kind: BlockKind; label: TranslationKey }[] = [
+					{ kind: 'h1', label: 'turnH1' },
+					{ kind: 'h2', label: 'turnH2' },
+					{ kind: 'h3', label: 'turnH3' },
+					{ kind: 'h4', label: 'turnH4' },
+					{ kind: 'h5', label: 'turnH5' },
+					{ kind: 'h6', label: 'turnH6' },
+				];
+				for (const level of levels) {
+					addItem(sub, {
+						indent: true,
+						label: this.t(level.label),
+						checked: current === level.kind,
+						onClick: () => replaceBlock(
+							convertBlockLines(blockLines, level.kind).join('\n'),
+							`${this.t('blockTurnInto')}: ${this.t(level.label)}`,
+						),
+					});
+				}
+			} else if (kind === 'callout') {
+				const current = calloutTypeOf(blockLines);
+				for (const type of CALLOUT_TYPES) {
+					addItem(sub, {
+						icon: type.icon,
+						iconCls: `notia-callout-icon-${type.id}`,
+						label: calloutLabel(type.id),
+						checked: current === type.id,
+						onClick: () => replaceBlock(
+							convertToCallout(blockLines, type.id).join('\n'),
+							`${this.t('blockTurnInto')}: ${this.t('turnCallout')}`,
+						),
+					});
+				}
+			} else {
+				const colorRow = (
+					dimension: ColorDimension, labelKey: TranslationKey,
+				): void => {
+					sub.createDiv({
+						cls: 'notia-block-menu-sublabel',
+						text: this.t(labelKey),
+					});
+					const row = sub.createDiv({
+						cls: 'notia-block-menu-swatches',
+					});
+					const current = blockColorOf(blockLines, dimension);
+					const swatch = (color: BlockColor | null): void => {
+						const btn = row.createEl('button', {
+							cls: 'notia-block-menu-swatch'
+								+ (current === color ? ' is-active' : '')
+								+ (color ? '' : ' is-default'),
+							attr: {
+								type: 'button', tabindex: '-1',
+								'aria-label': `${this.t(labelKey)}: ${color
+									? this.t(COLOR_LABEL_KEYS[color])
+									: this.t('colorDefault')}`, 
+							},
+						});
+						btn.createSpan({
+							cls: 'notia-block-menu-chip'
+								+ (color
+									? dimension === 'text'
+										? ` notia-tc-${color}`
+										: ` notia-bg-${color}`
+									: ''),
+							text: 'A',
+						});
+						if (current === color) {
+							const badge = btn.createSpan({
+								cls: 'notia-block-menu-swatch-check',
+							});
+							setIcon(badge, 'check');
+						}
+						btn.addEventListener('click', () => {
+							run(() => replaceBlock(
+								applyBlockColor(
+									blockLines, dimension, color,
+								).join('\n'),
+								this.t('blockColor'),
+							));
+						});
+					};
+					swatch(null);
+					for (const color of BLOCK_COLORS) swatch(color);
+				};
+				colorRow('text', 'colorText');
+				colorRow('background', 'colorBackground');
+			}
+			sub.show();
+			// Position beside the anchor, flipping/clamping to fit.
+			const rootRect = root.getBoundingClientRect();
+			const anchorRect = anchor.getBoundingClientRect();
+			const width = sub.offsetWidth;
+			const height = sub.offsetHeight;
+			let left: number;
+			let top: number;
+			if (narrow) {
+				left = 0;
+				top = 0;
+			} else {
+				left = rootRect.width + 4;
+				if (rootRect.left + left + width > win.innerWidth - 8) {
+					left = -width - 4;
+				}
+				// Flipping can push past the left edge in a narrow
+				// window; clamp inside the viewport either way.
+				left = Math.max(
+					8 - rootRect.left,
+					Math.min(left, win.innerWidth - 8 - rootRect.left - width),
+				);
+				top = anchorRect.top - rootRect.top - 6;
+				top = Math.max(
+					0,
+					Math.min(top, win.innerHeight - 8 - rootRect.top - height),
+				);
+			}
+			sub.setAttribute('style',
+				`left: ${Math.round(left)}px; top: ${Math.round(top)}px`);
+			sub.toggleClass('is-overlay', narrow);
+			root.toggleClass('has-overlay-submenu', narrow);
+		};
+
+		// ── Quick actions ──────────────────────────────────────────
+		addItem(panel, {
+			icon: 'arrow-up', label: this.t('moveUp'), disabled: !canUp,
+			onClick: () => this.moveBlock(view, block, -1),
+		});
+		addItem(panel, {
+			icon: 'arrow-down', label: this.t('moveDown'),
+			disabled: !canDown,
+			onClick: () => this.moveBlock(view, block, 1),
+		});
+		addItem(panel, {
+			icon: 'copy', label: this.t('blockCopy'),
+			onClick: () => {
+				view.focus();
 				navigator.clipboard.writeText(stripBlockId(block.text))
 					.then(() => new Notice(this.t('blockCopied')))
 					.catch(() => new Notice(this.t('blockCopyFailed')));
-			}));
-		menu.addItem((item) => item
-			.setTitle(this.t('copyBlockLink'))
-			.setIcon('link')
-			.onClick(() => {
-				if (stale()) return;
-				this.copyBlockLink(view, block);
-			}));
-		menu.addItem((item) => item
-			.setTitle(this.t('moveUp'))
-			.setIcon('arrow-up')
-			.setDisabled(!canUp)
-			.onClick(() => {
-				if (stale()) return;
-				this.moveBlock(view, block, -1);
-			}));
-		menu.addItem((item) => item
-			.setTitle(this.t('moveDown'))
-			.setIcon('arrow-down')
-			.setDisabled(!canDown)
-			.onClick(() => {
-				if (stale()) return;
-				this.moveBlock(view, block, 1);
-			}));
-		menu.addItem((item) => item
-			.setTitle(this.t('blockDuplicate'))
-			.setIcon('copy-plus')
-			.onClick(() => {
-				if (stale()) return;
-				view.dispatch({
-					changes: {
-						from: block.to,
-						insert: `\n\n${stripBlockId(block.text)}`,
-					},
-				});
+			},
+		});
+		addSeparator(panel);
+
+		// ── Turn into ──────────────────────────────────────────────
+		const turnBody = addSection(
+			panel, this.t('turnIntoGroup'), true,
+		);
+		const insertDivider = (): void => {
+			const original = lines.join('\n');
+			const nextText = insertDividerBelow(
+				lines, block.endLine,
+			).join('\n');
+			const edit = minimalTextEdit(original, nextText);
+			if (!edit) return;
+			view.dispatch({ changes: edit });
+			view.focus();
+			this.undoNotice(this.t('turnDivider'), () => {
+				const now = view.state.doc.toString();
+				if (now !== nextText) {
+					new Notice(this.t('blockChanged'));
+					return;
+				}
+				const back = minimalTextEdit(now, original);
+				if (back) view.dispatch({ changes: back });
 				view.focus();
-			}));
-		menu.addSeparator();
-		const turns: [BlockKind, TranslationKey, string][] = [
-			['text', 'turnText', 'type'],
-			['h1', 'turnH1', 'heading-1'],
-			['h2', 'turnH2', 'heading-2'],
-			['h3', 'turnH3', 'heading-3'],
-			['todo', 'turnTodo', 'check-square'],
-			['quote', 'turnQuote', 'quote'],
-			['bullet', 'turnBullet', 'list'],
+			});
+		};
+		const currentKind = calloutTypeOf(blockLines) !== null
+			? null : blockKindOf(blockLines);
+		const turnConvert = (
+			kind: BlockKind, label: TranslationKey, icon: string,
+		): (() => void) => () => addItem(turnBody, {
+				icon,
+				checked: currentKind === kind,
+				label: this.t(label),
+				onClick: () => replaceBlock(
+					convertBlockLines(blockLines, kind).join('\n'),
+					`${this.t('blockTurnInto')}: ${this.t(label)}`,
+				),
+		});
+		const turnItems: (() => void)[] = [
+			turnConvert('text', 'turnText', 'text'),
+			() => addItem(turnBody, {
+				icon: 'heading',
+				submenu: 'heading',
+				checked: !!currentKind?.startsWith('h'),
+				label: this.t('turnHeading'),
+			}),
+			turnConvert('todo', 'turnTodo', 'check-square'),
+			turnConvert('bullet', 'turnBullet', 'list'),
+			turnConvert('ordered', 'turnOrdered', 'list-ordered'),
+			turnConvert('quote', 'turnQuote', 'quote'),
+			turnConvert('code', 'turnCode', 'code'),
+			turnConvert('math', 'turnMath', 'sigma'),
+			() => addItem(turnBody, {
+				icon: 'minus',
+				checked: currentKind === 'divider',
+				label: this.t('turnDivider'),
+				// Insert below, never replace the block.
+				onClick: insertDivider,
+			}),
+			() => addItem(turnBody, {
+				icon: 'pencil',
+				submenu: 'callout',
+				checked: calloutTypeOf(blockLines) !== null,
+				label: this.t('turnCallout'),
+			}),
 		];
-		for (const [kind, label, icon] of turns) {
-			menu.addItem((item) => item
-				.setTitle(`${this.t('blockTurnInto')}: ${this.t(label)}`)
-				.setIcon(icon)
-				.onClick(() => {
-					if (stale()) return;
-					// Whole block converts (headings: first line only,
-					// a heading cannot span lines). Conversion is
-					// lossy (markers/indent), so offer undo.
-					const converted = convertBlockLines(
-						block.text.split('\n'), kind,
-					).join('\n');
-					if (converted === block.text) return;
-					view.dispatch({
-						changes: { from: block.from, to: block.to, insert: converted },
-					});
-					view.focus();
-					this.undoNotice(
-						`${this.t('blockTurnInto')}: ${this.t(label)}`,
-						() => {
-							const doc = view.state.doc;
-							const endPos = block.from + converted.length;
-							if (doc.sliceString(block.from, endPos) !== converted) {
-								new Notice(this.t('blockChanged'));
-								return;
-							}
-							view.dispatch({
-								changes: { from: block.from, to: endPos, insert: block.text },
-							});
-							view.focus();
-						},
-					);
-				}));
-		}
-		menu.addSeparator();
-		menu.addItem((item) => item
-			.setTitle(this.t('blockDelete'))
-			.setIcon('trash')
-			.setWarning(true)
-			.onClick(() => {
-				if (stale()) return;
-				const doc = view.state.doc;
-				let to = block.to;
-				// Swallow one following blank line so no gap is left.
-				if (doc.sliceString(to, to + 2) === '\n\n') to += 2;
-				else if (doc.sliceString(to, to + 1) === '\n') to += 1;
-				const removed = doc.sliceString(block.from, to);
-				view.dispatch({ changes: { from: block.from, to } });
-				view.focus();
-				this.hideGutter();
-				this.undoNotice(this.t('blockDeleted'), () => {
-					view.dispatch({
-						changes: { from: block.from, insert: removed },
-						selection: { anchor: block.from },
-					});
-					view.focus();
+		for (const build of turnItems) build();
+		addSeparator(panel);
+
+		// ── Colour ─────────────────────────────────────────────────
+		addItem(panel, {
+			icon: 'paint-roller', label: this.t('blockColor'),
+			submenu: 'color', disabled: !colorable,
+		});
+		addSeparator(panel);
+
+		// ── Add (expanded by default) ──────────────────────────────
+		const addBody = addSection(panel, this.t('blockAdd'), true);
+		const insertBlank = (where: 'above' | 'below'): void => {
+			const next = insertBlankBlock(
+				lines, block.startLine, block.endLine, where,
+			);
+			const newText = next.lines.join('\n');
+			const edit = minimalTextEdit(lines.join('\n'), newText);
+			if (!edit) return;
+			let caret = 0;
+			for (let i = 0; i < next.caretLine; i++) {
+				caret += (next.lines[i] ?? '').length + 1;
+			}
+			view.dispatch({
+				changes: edit,
+				selection: { anchor: caret },
+				scrollIntoView: true,
+			});
+			view.focus();
+		};
+		addItem(addBody, {
+			icon: 'arrow-up-to-line', label: this.t('addAbove'),
+			onClick: () => insertBlank('above'),
+		});
+		addItem(addBody, {
+			icon: 'arrow-down-to-line', label: this.t('addBelow'),
+			onClick: () => insertBlank('below'),
+		});
+		addSeparator(panel);
+
+		// ── Select / link / delete ─────────────────────────────────
+		addItem(panel, {
+			icon: 'text-select', label: this.t('selectBlock'),
+			onClick: () => {
+				view.dispatch({
+					selection: { anchor: block.from, head: block.to },
+					scrollIntoView: true,
 				});
-			}));
-		menu.showAtMouseEvent(evt);
+				view.focus();
+			},
+		});
+		addItem(panel, {
+			icon: 'link', label: this.t('copyBlockLink'),
+			onClick: () => {
+				view.focus();
+				this.copyBlockLink(view, block);
+			},
+		});
+		const deleteBlock = (): void => {
+			const docState = view.state.doc;
+			let to = block.to;
+			// Swallow one following blank line so no gap is left.
+			if (docState.sliceString(to, to + 2) === '\n\n') to += 2;
+			else if (docState.sliceString(to, to + 1) === '\n') to += 1;
+			const removed = docState.sliceString(block.from, to);
+			view.dispatch({ changes: { from: block.from, to } });
+			view.focus();
+			this.hideGutter();
+			this.undoNotice(this.t('blockDeleted'), () => {
+				view.dispatch({
+					changes: { from: block.from, insert: removed },
+					selection: { anchor: block.from },
+				});
+				view.focus();
+			});
+		};
+		addItem(panel, {
+			icon: 'trash', label: this.t('blockDelete'),
+			shortcut: 'Del',
+			onClick: deleteBlock,
+		});
+
+		// ── Placement + dismissal ──────────────────────────────────
+		const clampToViewport = (): void => {
+			// Centred in the viewport: the menu is tall, and a
+			// centred panel keeps every item reachable without
+			// hunting along the block's edge.
+			const width = panel.offsetWidth;
+			const height = panel.offsetHeight;
+			const left = Math.max(8, (win.innerWidth - width) / 2);
+			const top = Math.max(8, (win.innerHeight - height) / 2);
+			root.setAttribute('style',
+				`left: ${Math.round(left)}px; top: ${Math.round(top)}px`);
+		};
+		clampToViewport();
+		root.focus();
+
+		const onPointerDown = (event: PointerEvent): void => {
+			const target = event.target as Element | null;
+			if (target?.closest?.('.notia-block-menu')) return;
+			// The grip toggles the menu through its click handler.
+			if (target?.closest?.('.notia-block-btn')) return;
+			close();
+		};
+		const focusables = (): HTMLButtonElement[] => {
+			// While a narrow overlay submenu covers the panel, only
+			// its own items are reachable by keyboard.
+			const scope = root.hasClass('has-overlay-submenu') ? sub : root;
+			return Array.from(scope.querySelectorAll<HTMLButtonElement>(
+				'button:not(.is-disabled)',
+			)).filter((el) => el.offsetParent !== null);
+		};
+		const onKeyDown = (event: KeyboardEvent): void => {
+			if (event.key === 'Escape') {
+				event.preventDefault();
+				event.stopPropagation();
+				if (subKind) closeSubmenu();
+				else {
+					close();
+					view.focus();
+				}
+				return;
+			}
+			// The menu advertises Del: while it is open, Delete and
+			// Backspace really delete the block (with undo).
+			if (event.key === 'Delete' || event.key === 'Backspace') {
+				event.preventDefault();
+				event.stopPropagation();
+				run(deleteBlock);
+				return;
+			}
+			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp'
+				&& event.key !== 'Tab') return;
+			event.preventDefault();
+			const items = focusables();
+			if (!items.length) return;
+			const current = items.indexOf(
+				doc.activeElement as HTMLButtonElement,
+			);
+			const delta = event.key === 'ArrowUp'
+				|| (event.key === 'Tab' && event.shiftKey) ? -1 : 1;
+			const next = current < 0
+				? (delta > 0 ? 0 : items.length - 1)
+				: (current + delta + items.length) % items.length;
+			items[next]?.focus();
+		};
+		const onResize = (): void => close();
+		const onScroll = (): void => close();
+		// Moving diagonally from a submenu row into the submenu
+		// crosses neighbouring rows, which schedule a close. While
+		// the pointer is in the corridor between panel and
+		// submenu, or inside the submenu, cancel that close so
+		// the submenu stays up under the pointer.
+		const onMouseMoveIntent = (event: MouseEvent): void => {
+			if (!subKind || !subTimer
+				|| sub.hasClass('is-overlay')) return;
+			const subRect = sub.getBoundingClientRect();
+			const rootRect = root.getBoundingClientRect();
+			const x = event.clientX;
+			const y = event.clientY;
+			const inSub = x >= subRect.left - 12 && x <= subRect.right + 4
+				&& y >= subRect.top - 8 && y <= subRect.bottom + 8;
+			const inCorridor = x >= rootRect.right - 2
+				&& x <= subRect.left + 12
+				&& y >= Math.min(rootRect.top, subRect.top) - 8
+				&& y <= Math.max(rootRect.bottom, subRect.bottom) + 8;
+			const flippedCorridor = x <= rootRect.left + 2
+				&& x >= subRect.right - 12
+				&& y >= Math.min(rootRect.top, subRect.top) - 8
+				&& y <= Math.max(rootRect.bottom, subRect.bottom) + 8;
+			if (inSub || inCorridor || flippedCorridor) {
+				cancelCloseSubmenu();
+			}
+		};
+		doc.addEventListener('mousemove', onMouseMoveIntent, true);
+		doc.addEventListener('pointerdown', onPointerDown, true);
+		doc.addEventListener('keydown', onKeyDown, true);
+		win.addEventListener('resize', onResize);
+		view.scrollDOM.addEventListener('scroll', onScroll, {
+			passive: true,
+		});
+		this.blockMenuCleanup = () => {
+			if (subTimer) win.clearTimeout(subTimer);
+			doc.removeEventListener('mousemove', onMouseMoveIntent, true);
+			doc.removeEventListener('pointerdown', onPointerDown, true);
+			doc.removeEventListener('keydown', onKeyDown, true);
+			win.removeEventListener('resize', onResize);
+			view.scrollDOM.removeEventListener('scroll', onScroll);
+		};
 	}
 
 	private blockGutterExtension() {
@@ -4717,8 +5375,29 @@ class ValueModal extends Modal {
 // ─── Settings tab (display() + declarative definitions) ─────────────
 
 class NotiaSettingTab extends PluginSettingTab {
+	private themeRefreshInFlight = false;
+
 	constructor(app: App, private plugin: NotiaPlugin) {
 		super(app, plugin);
+	}
+
+	/** Every settings open re-checks the theme version; if the
+	 * pairing state changed since load (user updated one side),
+	 * re-render so the banner tells the truth. */
+	private refreshThemeState(): void {
+		if (this.themeRefreshInFlight) return;
+		this.themeRefreshInFlight = true;
+		void this.plugin.refreshThemeVersion()
+			.then((changed) => {
+				this.themeRefreshInFlight = false;
+				if (changed) {
+					this.refreshSettingsUi(true);
+					this.legacyRedisplay();
+				}
+			})
+			.catch(() => {
+				this.themeRefreshInFlight = false;
+			});
 	}
 
 	/** Same-surface plugins that would draw covers/icons twice. */
@@ -4791,11 +5470,16 @@ class NotiaSettingTab extends PluginSettingTab {
 				.setButtonText(plugin.t('getTheme'))
 				.setCta()
 				.onClick(() => plugin.openThemeInstall()));
-		} else if (plugin.themeOutdated()) {
+		} else if (plugin.themeMismatch() === 'theme-old') {
 			setting.addButton((btn) => btn
 				.setButtonText(plugin.t('updateTheme'))
 				.setCta()
 				.onClick(() => plugin.openThemeInstall()));
+		} else if (plugin.themeMismatch() === 'plugin-old') {
+			setting.addButton((btn) => btn
+				.setButtonText(plugin.t('updatePlugin'))
+				.setCta()
+				.onClick(() => plugin.openPluginInstall()));
 		}
 	}
 
@@ -4809,10 +5493,19 @@ class NotiaSettingTab extends PluginSettingTab {
 				desc: plugin.t('pairThemeDesc'),
 			};
 		}
-		if (plugin.themeOutdated()) {
+		if (plugin.themeMismatch() === 'theme-old') {
 			return {
 				name: plugin.t('themeOutdatedTitle'),
 				desc: plugin.t('themeOutdatedDesc', {
+					theme: plugin.themeVersion ?? '',
+					plugin: plugin.manifest.version,
+				}),
+			};
+		}
+		if (plugin.themeMismatch() === 'plugin-old') {
+			return {
+				name: plugin.t('pluginOutdatedTitle'),
+				desc: plugin.t('pluginOutdatedDesc', {
 					theme: plugin.themeVersion ?? '',
 					plugin: plugin.manifest.version,
 				}),
@@ -4822,6 +5515,7 @@ class NotiaSettingTab extends PluginSettingTab {
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
+		this.refreshThemeState();
 		const t = (key: TranslationKey) => this.plugin.t(key);
 		const toggle = (
 			name: TranslationKey, desc: TranslationKey,
@@ -5041,6 +5735,7 @@ class NotiaSettingTab extends PluginSettingTab {
 	}
 
 	display(): void {
+		this.refreshThemeState();
 		const { containerEl } = this;
 		const plugin = this.plugin;
 		const t = (key: TranslationKey) => plugin.t(key);

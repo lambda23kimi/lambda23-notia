@@ -76,7 +76,11 @@ sin el plugin la portada no se muestra. Tu nota no se toca en ningún caso.
   una lista anidada lleva su subárbol, las listas numeradas se
   renumeran solas y Esc cancela a mitad de arrastre. Un clic abre el
   menú: mover arriba/abajo, copiar contenido, copiar enlace de
-  bloque, duplicar, convertir, eliminar. Todo con deshacer normal.
+  bloque, duplicar, convertir a texto, títulos, listas de tareas/
+  viñetas/numeradas, cita, código, matemáticas, separador o
+  cualquiera de los 13 tipos de aviso (callout) de Obsidian, colorear el texto o el fondo, añadir un
+  bloque arriba/abajo, seleccionar
+  todo el bloque, eliminar. Todo con deshacer normal.
   Arrastrar es solo en escritorio; en móvil el asa sigue al cursor y
   se mueve desde el menú.
 - Menú slash con alias en chino, japonés y pinyin (`/biaoti`, `/daiban`), sin interferir con el IME.
@@ -95,7 +99,7 @@ priority: High
 ```
 
 Todas las funciones activadas por defecto, cero configuración (salvo ocultar las pestañas); apagar un interruptor elimina todo lo que añadió. Sin
-telemetría, sin índice del almacén. Tu Markdown sigue plano.
+telemetría, sin índice del almacén. Tu Markdown sigue plano; solo colorear un bloque escribe una clase span en la nota, quitar el color desde el menú restaura el texto original exacto y sin el plugin se lee como texto normal.
 
 Privacidad: sin telemetría ni cuentas. Por defecto no hay peticiones de
 red; las únicas excepciones las controlas tú: cargar una imagen http(s)

@@ -81,6 +81,9 @@ test('block range: paragraph run vs single-line blocks', () => {
 import {
 	convertBlockLines, isSystemKey, moveBlockLines, pickField,
 	slashTrigger, COVER_KEYS, ICON_KEYS, isInFencedBlock,
+	CALLOUT_TYPES, calloutTypeOf, convertToCallout,
+	applyBlockColor, blockColorOf, blockColorable, insertBlankBlock,
+	insertDividerBelow, blockKindOf,
 } from '../src/logic.ts';
 
 test('chinese status words and keys colour semantically', () => {
@@ -138,6 +141,88 @@ test('convertBlockLines: whole block, headings first line only', () => {
 	assert.deepEqual(convertBlockLines(['a', 'b'], 'todo'), ['- [ ] a', '- [ ] b']);
 	assert.deepEqual(convertBlockLines(['a', 'b'], 'h1'), ['# a', 'b']);
 	assert.deepEqual(convertBlockLines(['- a', ''], 'text'), ['a', '']);
+});
+
+test('convertBlockLines: ordered/code/math/divider and unwrapping', () => {
+	assert.deepEqual(convertBlockLines(['a', 'b'], 'ordered'), ['1. a', '2. b']);
+	assert.deepEqual(convertBlockLines(['- a', '- b'], 'ordered'), ['1. a', '2. b']);
+	assert.deepEqual(convertBlockLines(['a', 'b'], 'code'), ['```', 'a', 'b', '```']);
+	assert.deepEqual(convertBlockLines(['x=1'], 'math'), ['$$', 'x=1', '$$']);
+	assert.deepEqual(convertBlockLines(['a', 'b'], 'divider'), ['---']);
+	// Containers unwrap instead of nesting markers.
+	assert.deepEqual(
+		convertBlockLines(['```', 'code', '```'], 'text'), ['code']);
+	assert.deepEqual(
+		convertBlockLines(['$$', 'x=1', '$$'], 'text'), ['x=1']);
+	assert.deepEqual(
+		convertBlockLines(['> [!warning] Watch out', '> body'], 'text'),
+		['Watch out', 'body']);
+	assert.deepEqual(
+		convertBlockLines(['> quoted', '> more'], 'bullet'),
+		['- quoted', '- more']);
+	assert.deepEqual(convertBlockLines(['a', '', 'b'], 'quote'),
+		['> a', '>', '> b']);
+});
+
+test('callouts: all official types, aliases, type-only swap', () => {
+	assert.equal(CALLOUT_TYPES.length, 13);
+	assert.deepEqual(convertToCallout(['hello', 'world'], 'tip'),
+		['> [!tip]', '> hello', '> world']);
+	assert.deepEqual(convertToCallout(['- item'], 'note'),
+		['> [!note]', '> - item']);
+	// Existing callout: title/fold/body untouched, type swapped.
+	assert.deepEqual(
+		convertToCallout(['> [!summary]- My title', '> body'], 'abstract'),
+		['> [!abstract]- My title', '> body']);
+	assert.equal(calloutTypeOf(['> [!tldr] x']), 'abstract');
+	assert.equal(calloutTypeOf(['> [!error] x']), 'danger');
+	assert.equal(calloutTypeOf(['> plain quote']), null);
+	assert.equal(calloutTypeOf(['hello']), null);
+	for (const type of CALLOUT_TYPES) {
+		assert.equal(calloutTypeOf([`> [!${type.id}]`]), type.id);
+		for (const alias of type.aliases) {
+			assert.equal(calloutTypeOf([`> [!${alias}]`]), type.id, alias);
+		}
+	}
+});
+
+test('block colour: apply, stack dimensions, clear restores Markdown', () => {
+	const plain = ['# Title', '- item', 'para'];
+	const red = applyBlockColor(plain, 'text', 'red');
+	assert.deepEqual(red, [
+		'# <span class="notia-tc-red">Title</span>',
+		'- <span class="notia-tc-red">item</span>',
+		'<span class="notia-tc-red">para</span>',
+	]);
+	assert.equal(blockColorOf(red, 'text'), 'red');
+	const both = applyBlockColor(red, 'background', 'yellow');
+	assert.equal(both[2],
+		'<span class="notia-tc-red notia-bg-yellow">para</span>');
+	assert.equal(blockColorOf(both, 'background'), 'yellow');
+	// Clearing one dimension keeps the other; clearing both is exact.
+	const noText = applyBlockColor(both, 'text', null);
+	assert.equal(noText[2], '<span class="notia-bg-yellow">para</span>');
+	assert.deepEqual(applyBlockColor(noText, 'background', null), plain);
+	// Foreign HTML and fences are never rewritten.
+	assert.deepEqual(
+		applyBlockColor(['<span class="other">x</span>'], 'text', 'blue'),
+		['<span class="other">x</span>']);
+	assert.deepEqual(
+		applyBlockColor(['```', 'code', '```'], 'text', 'blue'),
+		['```', 'code', '```']);
+});
+
+test('insertBlankBlock: separated empty paragraph, no stacked blanks', () => {
+	assert.deepEqual(insertBlankBlock(['a', '', 'b'], 2, 2, 'above'),
+		{ lines: ['a', '', '', '', 'b'], caretLine: 2 });
+	assert.deepEqual(insertBlankBlock(['a', '', 'b'], 0, 0, 'below'),
+		{ lines: ['a', '', '', '', 'b'], caretLine: 2 });
+	assert.deepEqual(insertBlankBlock(['a'], 0, 0, 'above'),
+		{ lines: ['', '', 'a'], caretLine: 0 });
+	assert.deepEqual(insertBlankBlock(['a'], 0, 0, 'below'),
+		{ lines: ['a', '', ''], caretLine: 2 });
+	assert.deepEqual(insertBlankBlock(['- a', '- b'], 1, 1, 'above'),
+		{ lines: ['- a', '', '', '', '- b'], caretLine: 2 });
 });
 
 test('slashTrigger: line start, prefixes, CJK punctuation only', () => {
@@ -672,4 +757,66 @@ test('compareVersions orders dotted numeric versions', () => {
 	assert.equal(compareVersions('0.6', '0.6.0'), 0);
 	assert.equal(compareVersions('1.0.0', '0.9.9'), 1);
 	assert.equal(compareVersions('0.6.1', '0.6.0'), 1);
+});
+
+test('audit regressions: literal code, setext, nested numbering', () => {
+	// Code -> code keeps language tag and literal content.
+	assert.deepEqual(
+		convertBlockLines(['```python', '# comment', '- not a list', '```'], 'code'),
+		['```python', '# comment', '- not a list', '```']);
+	// Code -> text keeps markers as text.
+	assert.deepEqual(
+		convertBlockLines(['```python', '# comment', '- not a list', '```'], 'text'),
+		['# comment', '- not a list']);
+	assert.deepEqual(
+		convertBlockLines(['```', '# comment', '```'], 'todo'),
+		['- [ ] # comment']);
+	// Inline math paragraph is not display math.
+	assert.deepEqual(convertBlockLines(['$$x$$ and words'], 'text'),
+		['$$x$$ and words']);
+	// Setext underline is a marker, not a second todo.
+	assert.deepEqual(convertBlockLines(['Title', '==='], 'todo'),
+		['- [ ] Title']);
+	// Nested ordered numbering restarts per level.
+	assert.deepEqual(
+		convertBlockLines(['- a', '  - b', '  - c', '- d'], 'ordered'),
+		['1. a', '  1. b', '  2. c', '2. d']);
+	// Quote list structure survives into a callout.
+	assert.deepEqual(convertToCallout(['> - a', '> - b'], 'note'),
+		['> [!note]', '> - a', '> - b']);
+});
+
+test('audit regressions: colour never breaks constructs or block ids', () => {
+	const table = ['| a | b |', '| --- | --- |', '| 1 | 2 |'];
+	assert.deepEqual(applyBlockColor(table, 'text', 'red'), table);
+	assert.equal(blockColorable(table), false);
+	assert.equal(blockColorable(['![[image.png]]']), false);
+	assert.equal(blockColorable(['<div>html</div>']), false);
+	assert.equal(blockColorable(['plain paragraph']), true);
+	// Block id stays outside the span and clearing restores exactly.
+	const withId = applyBlockColor(['hello ^abc123'], 'text', 'red');
+	assert.deepEqual(withId,
+		['<span class="notia-tc-red">hello</span> ^abc123']);
+	assert.deepEqual(applyBlockColor(withId, 'text', null),
+		['hello ^abc123']);
+});
+
+test('headings go to level 6; divider inserts below, never replaces', () => {
+	assert.deepEqual(convertBlockLines(['a'], 'h4'), ['#### a']);
+	assert.deepEqual(convertBlockLines(['a'], 'h6'), ['###### a']);
+	assert.deepEqual(convertBlockLines(['###### a'], 'h2'), ['## a']);
+	assert.equal(blockKindOf(['##### a']), 'h5');
+	// Divider below: block untouched, separators only where needed.
+	assert.deepEqual(
+		insertDividerBelow(['para', '', 'next'], 0),
+		['para', '', '---', '', 'next']);
+	assert.deepEqual(
+		insertDividerBelow(['para', 'next'], 0),
+		['para', '', '---', '', 'next']);
+	assert.deepEqual(
+		insertDividerBelow(['para'], 0),
+		['para', '', '---', '']);
+	assert.deepEqual(
+		insertDividerBelow(['a', 'b', '', 'next'], 1),
+		['a', 'b', '', '---', '', 'next']);
 });

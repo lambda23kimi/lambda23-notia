@@ -1,6 +1,6 @@
 {
 	"name": "lambda-notia",
-	"version": "0.6.0",
+	"version": "0.7.0",
 	"description": "Add page covers and icons, semantic property pills, block handles, a block slash menu and auto-hiding interface bars. Pairs with the Lambda23 Notia theme, works without it.",
 	"main": "main.js",
 	"type": "module",
