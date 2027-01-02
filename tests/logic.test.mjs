@@ -820,3 +820,15 @@ test('headings go to level 6; divider inserts below, never replaces', () => {
 		insertDividerBelow(['a', 'b', '', 'next'], 1),
 		['a', 'b', '', '---', '', 'next']);
 });
+
+test('pill colour overrides are property-scoped and sanitized', async () => {
+	const { pillColorKey, resolvePillColor, sanitizePillColors } =
+		await import('../src/logic.ts');
+	const map = { [pillColorKey('Status', 'Done')]: 'red' };
+	assert.equal(resolvePillColor(map, 'status', ' done '), 'red');
+	assert.equal(resolvePillColor(map, 'priority', 'Done'), 'green');
+	assert.equal(resolvePillColor({}, 'status', 'Done'), 'green');
+	assert.deepEqual(
+		sanitizePillColors({ a: 'red', b: 'nope', c: 3 }), { a: 'red' });
+	assert.deepEqual(sanitizePillColors(null), {});
+});

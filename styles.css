@@ -5,7 +5,10 @@ dependency on the Lambda23 Notia theme's private tokens, so the plugin
 behaves the same under the default theme.
 */
 
-/* ─── Semantic pill palette (Notion select colours) ─────────────────── */
+/* ─── Semantic pill palette (Notion select colours) ───────────────────
+   Two full sets, light and dark, checked 2027-01-02: text on fill
+   contrast is 5.3–6.4:1 in light mode and 6.8–9.0:1 in dark mode,
+   every colour clears WCAG AA for 12px text in both schemes. */
 body {
 	--notia-pill-gray-bg: #f0f0f2; --notia-pill-gray-fg: #5f5f66;
 	--notia-pill-brown-bg: #efe6de; --notia-pill-brown-fg: #6b4a35;
@@ -73,6 +76,11 @@ body.theme-dark {
 .notia-pill--purple { --notia-pill-bg: var(--notia-pill-purple-bg); --notia-pill-fg: var(--notia-pill-purple-fg); }
 .notia-pill--pink { --notia-pill-bg: var(--notia-pill-pink-bg); --notia-pill-fg: var(--notia-pill-pink-fg); }
 .notia-pill--red { --notia-pill-bg: var(--notia-pill-red-bg); --notia-pill-fg: var(--notia-pill-red-fg); }
+/* Light gray sits on white at ~1.1:1; a hairline keeps the chip a
+   pill instead of a smudge without changing its measured fill. */
+body.theme-light .notia-pill.notia-pill--gray {
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border, rgba(0, 0, 0, 0.12));
+}
 
 /* Plugin-generated Bases gallery covers: passes the image through a
    custom property so the TS code never sets static inline styles. */
@@ -399,10 +407,16 @@ body .notia-block-menu button.notia-block-menu-item {
 	font-weight: 400;
 	cursor: pointer;
 }
-body .notia-block-menu button.notia-block-menu-item:hover,
-body .notia-block-menu button.notia-block-menu-item:focus-visible {
+body .notia-block-menu button.notia-block-menu-item:hover {
 	background: var(--background-modifier-hover);
-	outline: none;
+}
+/* Keyboard focus gets a real ring, not the faint hover wash. */
+body .notia-block-menu button.notia-block-menu-item:focus-visible,
+body .notia-block-menu button.notia-block-menu-section:focus-visible,
+body .notia-block-menu button.notia-block-menu-swatch:focus-visible {
+	background: var(--background-modifier-hover);
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
 }
 body .notia-block-menu button.notia-block-menu-item.is-disabled {
 	color: var(--text-faint);
@@ -452,9 +466,31 @@ body .notia-block-menu .notia-block-menu-panel.is-overlay button.notia-block-men
 .notia-block-menu-chevron .svg-icon,
 .notia-block-menu-check .svg-icon { width: 16px; height: 16px; }
 .notia-block-menu-check { color: var(--text-muted); }
+/* Groups are separated by 8px of space, not a rule line
+   (menu design standard, sops/menu-design.md). */
 .notia-block-menu-separator {
-	border-top: 1px solid var(--divider-color, var(--background-modifier-border));
-	margin: 4px 4px;
+	height: 8px;
+}
+/* Red is reserved for the destructive action. #c62222 reads
+   5.75:1 on light grounds but only ~2.7:1 on dark, so dark
+   mode lifts it to #f47067 (5.3:1). */
+body .notia-block-menu button.notia-block-menu-item.is-danger {
+	color: #c62222;
+}
+body .notia-block-menu button.notia-block-menu-item.is-danger .notia-block-menu-icon {
+	color: #c62222;
+}
+body.theme-dark .notia-block-menu button.notia-block-menu-item.is-danger,
+body.theme-dark .notia-block-menu button.notia-block-menu-item.is-danger .notia-block-menu-icon {
+	color: #f47067;
+}
+/* Hover wash lifts #242424 to #333, where #f47067 dips to 4.43:1 —
+   brighten the label on hover/focus to stay above 4.5:1. */
+body.theme-dark .notia-block-menu button.notia-block-menu-item.is-danger:hover,
+body.theme-dark .notia-block-menu button.notia-block-menu-item.is-danger:hover .notia-block-menu-icon,
+body.theme-dark .notia-block-menu button.notia-block-menu-item.is-danger:focus-visible,
+body.theme-dark .notia-block-menu button.notia-block-menu-item.is-danger:focus-visible .notia-block-menu-icon {
+	color: #ff9087;
 }
 body .notia-block-menu button.notia-block-menu-section {
 	display: flex;
@@ -475,10 +511,8 @@ body .notia-block-menu button.notia-block-menu-section {
 	font-weight: 400;
 	cursor: pointer;
 }
-body .notia-block-menu button.notia-block-menu-section:hover,
-body .notia-block-menu button.notia-block-menu-section:focus-visible {
+body .notia-block-menu button.notia-block-menu-section:hover {
 	background: var(--background-modifier-hover);
-	outline: none;
 }
 .notia-block-menu-section-chevron {
 	display: flex;
@@ -494,7 +528,7 @@ body .notia-block-menu button.notia-block-menu-section:focus-visible {
 .notia-block-menu-swatches {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 4px;
+	gap: 8px 4px;
 	padding: 0 8px 6px;
 }
 body .notia-block-menu button.notia-block-menu-swatch {
@@ -552,9 +586,28 @@ body .notia-block-menu button.notia-block-menu-swatch {
 	left: 3px;
 	right: 3px;
 	top: 50%;
-	border-top: 1.5px solid var(--text-error, #d44c47);
+	border-top: 1.5px solid var(--text-faint);
 	transform: rotate(-45deg);
 }
+/* Compact 5×2 swatch grid for pill colours: default first, then the
+   nine palette colours. The More row below keeps Obsidian's native
+   edit / copy / remove actions reachable. */
+.notia-pill-menu .notia-block-menu-panel { width: 208px; padding: 6px; }
+.notia-pill-menu .notia-block-menu-swatches {
+	display: grid;
+	grid-template-columns: repeat(5, 34px);
+	justify-content: space-between;
+	gap: 8px 4px;
+	padding: 0;
+}
+.notia-pill-menu .notia-block-menu-chip {
+	background: var(--notia-pill-bg, transparent);
+	color: var(--notia-pill-fg, var(--text-normal));
+}
+.notia-pill-menu .notia-block-menu-swatch.is-default .notia-block-menu-chip {
+	background: transparent;
+}
+.notia-pill-menu-more { margin-top: 0; }
 body.is-mobile .notia-block-menu-panel { width: min(300px, calc(100vw - 16px)); }
 body.is-mobile .notia-block-menu button.notia-block-menu-item { min-height: 44px; }
 body.is-mobile .notia-block-menu button.notia-block-menu-section { min-height: 44px; }

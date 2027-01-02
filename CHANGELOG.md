@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.0
+
+Paired release: theme 0.8.0 + plugin 0.8.0 — update both together.
+
+- **Recolour property pills**: right-click a property pill and pick
+  a colour. The choice is remembered per property value, so every
+  pill with that value follows; pick Default to go back to the
+  automatic colour. Stored in the plugin settings only — your
+  Markdown is never touched. Clear all custom colours in settings.
+- **Menu design alignment**: the block menu and the new colour
+  menu share one design — 12px corners, spacing groups instead of
+  divider lines, red reserved for delete, full keyboard support.
+- **Search**: the plugin description now says notion-like, so it
+  shows up when you search "notion" in the community directory.
+
 ## 0.7.1
 
 Paired release: theme 0.7.1 + plugin 0.7.1 — update both together.

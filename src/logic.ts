@@ -70,6 +70,36 @@ export function hashString(text: string): number {
  * get their Notion semantic colour; everything else hashes into the
  * palette (gray excluded, so unknown values still look intentional).
  */
+/** Key for a user-chosen pill colour: property + normalised value. */
+export function pillColorKey(property: string, value: string): string {
+	return `${property.trim().toLowerCase()}\u0000${normalizeValue(value)}`;
+}
+
+/** User override first, then the automatic semantic/hash colour. */
+export function resolvePillColor(
+	overrides: Record<string, PillColor> | undefined,
+	property: string, value: string,
+): PillColor {
+	const override = overrides?.[pillColorKey(property, value)];
+	return override && PILL_COLORS.includes(override)
+		? override : pillColorForValue(value);
+}
+
+/** Drop hand-edited junk from stored overrides. */
+export function sanitizePillColors(
+	raw: unknown,
+): Record<string, PillColor> {
+	if (!raw || typeof raw !== 'object') return {};
+	const out: Record<string, PillColor> = {};
+	for (const [key, value] of Object.entries(raw)) {
+		if (typeof value === 'string'
+			&& (PILL_COLORS as readonly string[]).includes(value)) {
+			out[key] = value as PillColor;
+		}
+	}
+	return out;
+}
+
 export function pillColorForValue(value: string): PillColor {
 	const key = normalizeValue(value);
 	if (!key) return 'gray';

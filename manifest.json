@@ -2,9 +2,9 @@
 	"id": "lambda-notia",
 	"name": "Lambda23 Notia",
 	"minAppVersion": "1.9.0",
-	"description": "Add page covers and icons, semantic property pills, block handles, a block slash menu and auto-hiding interface bars. Pairs with the Lambda23 Notia theme, works without it.",
+	"description": "Notion-like page covers and icons, semantic property pills, block handles, a block menu with turn into and colour, and auto-hiding interface bars. Pairs with the Lambda23 Notia theme, works without it.",
 	"author": "lambda23kimi",
 	"authorUrl": "https://github.com/lambda23kimi",
 	"isDesktopOnly": false,
-	"version": "0.7.1"
+	"version": "0.8.0"
 }

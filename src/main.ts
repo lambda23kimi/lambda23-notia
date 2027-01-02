@@ -23,14 +23,15 @@ import {
 	isInFencedBlock, isSelectKey, isSystemKey, minimalTextEdit, moveBlockStep,
 	parseCoverValue,
 	stripBlockId,
-	parseIconValue, pickField, pillColorForValue,
+	parseIconValue, pickField, pillColorForValue, pillColorKey,
+	resolvePillColor, sanitizePillColors,
 	PILL_COLORS, slashTrigger, tagColorForName,
 	isEmptyPropertyValue, COVER_POSITION_KEYS, parseCoverPosition,
 	coverPositionAfterDrag,
 	fileTypeIconName, headingAnchorText, compareVersions,
 } from './logic';
 import type {
-	BlockColor, BlockKind, CalloutType, ColorDimension,
+	BlockColor, BlockKind, CalloutType, ColorDimension, PillColor,
 } from './logic';
 import { EMOJI_GROUPS } from './emoji-data';
 import { BlockDragController, blockDragDecorations } from './block-drag';
@@ -86,6 +87,8 @@ interface NotiaSettings {
 	autoHideStatusBar: boolean;
 	pageFont: PageFont;
 	propertyPills: boolean;
+	/** User-chosen pill colours: pillColorKey -> colour. */
+	pillColors: Record<string, PillColor>;
 	pageCover: boolean;
 	pageIcon: boolean;
 	blockHandles: boolean;
@@ -121,6 +124,7 @@ const DEFAULT_SETTINGS: NotiaSettings = {
 	autoHideStatusBar: true,
 	pageFont: 'default',
 	propertyPills: true,
+	pillColors: {},
 	pageCover: true,
 	pageIcon: true,
 	blockHandles: true,
@@ -257,6 +261,26 @@ export default class NotiaPlugin extends Plugin {
 		this.registerDomEvent(document, 'keydown', (evt) => {
 			if (evt.key === 'Escape') this.closeBreadcrumbTools();
 		});
+		// Right-click a property pill to recolour it (Notion-style);
+		// left-click editing stays fully native. Intercept in the
+		// capture phase at window level so Obsidian's own pill
+		// context menu (edit / copy / remove) does not open on top;
+		// Shift+right-click (and the menu's More row) bring it back.
+		this.registerDomEvent(window, 'contextmenu', (evt) => {
+			if (!this.settings.propertyPills || evt.shiftKey) return;
+			const target = evt.target as Element | null;
+			const pill = target?.closest?.(
+				'[data-notia-pill-property]',
+			) as HTMLElement | null;
+			if (!pill?.dataset.notiaPillProperty
+				|| !pill.dataset.notiaPillValue) return;
+			evt.preventDefault();
+			evt.stopImmediatePropagation();
+			this.openPillColorMenu(
+				pill, pill.dataset.notiaPillProperty,
+				pill.dataset.notiaPillValue, evt.clientX, evt.clientY,
+			);
+		}, { capture: true });
 		this.registerEvent(this.app.metadataCache.on('changed', () => {
 			refresh();
 			this.queueScan('pills');
@@ -645,6 +669,7 @@ export default class NotiaPlugin extends Plugin {
 		const data = (await this.loadData()) as
 			(Partial<NotiaSettings> & { coverIcon?: boolean }) | null;
 		this.settings = { ...DEFAULT_SETTINGS, ...(data ?? {}) };
+		this.settings.pillColors = sanitizePillColors(this.settings.pillColors);
 		delete (this.settings as unknown as Record<string, unknown>)['fullWidth'];
 		delete (this.settings as unknown as Record<string, unknown>)['turnOrder'];
 		// coverIcon split into pageCover + pageIcon: a stored
@@ -1307,6 +1332,242 @@ export default class NotiaPlugin extends Plugin {
 		}
 	}
 
+
+	private pillMenuEl: HTMLElement | null = null;
+	private pillMenuTrigger: HTMLElement | null = null;
+	private pillMenuCleanup: (() => void) | null = null;
+
+	private closePillColorMenu(restoreFocus = false): void {
+		const trigger = this.pillMenuTrigger;
+		this.pillMenuCleanup?.();
+		this.pillMenuCleanup = null;
+		this.pillMenuEl?.remove();
+		this.pillMenuEl = null;
+		this.pillMenuTrigger = null;
+		if (restoreFocus && trigger?.isConnected) {
+			// Focus normally so Obsidian stays in sync (typing still
+			// edits and saves the property); a focused text pill also
+			// pops its value-suggestion list, so dismiss that without
+			// moving focus.
+			trigger.focus({ preventScroll: true });
+			const doc = trigger.ownerDocument;
+			const win = doc.defaultView ?? window;
+			let tries = 0;
+			const dismissSuggestion = (): void => {
+				if (doc.activeElement !== trigger) return;
+				if (doc.querySelector('.suggestion-container')) {
+					trigger.dispatchEvent(new KeyboardEvent('keydown', {
+						key: 'Escape', code: 'Escape',
+						bubbles: true, cancelable: true,
+					}));
+					return;
+				}
+				if (++tries < 4) win.setTimeout(dismissSuggestion, 10);
+			};
+			win.setTimeout(dismissSuggestion, 10);
+		}
+	}
+
+	/** Notion-style swatch grid for one pill value. */
+	private openPillColorMenu(
+		pill: HTMLElement, property: string, value: string,
+		x: number, y: number,
+	): void {
+		this.closePillColorMenu();
+		const doc = pill.ownerDocument;
+		const win = doc.defaultView ?? window;
+		const current = this.settings.pillColors[
+			pillColorKey(property, value)];
+		const root = doc.body.createDiv({
+			cls: 'notia-block-menu notia-pill-menu',
+			attr: { role: 'menu', tabindex: '-1' },
+		});
+		const panel = root.createDiv({ cls: 'notia-block-menu-panel' });
+		this.pillMenuEl = root;
+		this.pillMenuTrigger = pill;
+		if (!pill.hasAttribute('tabindex')) pill.setAttribute('tabindex', '-1');
+		const grid = panel.createDiv({
+			cls: 'notia-block-menu-swatches notia-pill-menu-swatches',
+		});
+		const addSwatch = (colour: PillColor | null): void => {
+			const label = colour
+				? this.t(COLOR_LABEL_KEYS[colour]) : this.t('colorDefault');
+			const active = (colour ?? undefined) === current;
+			const item = grid.createEl('button', {
+				cls: 'notia-block-menu-swatch'
+					+ (active ? ' is-active' : '')
+					+ (colour ? '' : ' is-default'),
+				attr: {
+					type: 'button', tabindex: '-1', role: 'menuitemradio',
+					'aria-checked': String(active), 'aria-label': label,
+					title: label,
+				},
+			});
+			item.createSpan({
+				cls: 'notia-block-menu-chip'
+					+ (colour ? ` notia-pill--${colour}` : ''),
+				text: 'A',
+			});
+			if (active) {
+				const check = item.createSpan({
+					cls: 'notia-block-menu-swatch-check',
+				});
+				setIcon(check, 'check');
+			}
+			item.addEventListener('click', () => {
+				void this.setPillColor(property, value, colour);
+				this.closePillColorMenu(true);
+			});
+		};
+		addSwatch(null);
+		for (const colour of PILL_COLORS) addSwatch(colour);
+		// Native actions (edit / copy / remove) stay one click away,
+		// but only list pills have a native context menu; a text
+		// pill's More row would click into nothing.
+		if (pill.classList.contains('multi-select-pill')) {
+		panel.createDiv({ cls: 'notia-block-menu-separator' });
+		const more = panel.createEl('button', {
+			cls: 'notia-block-menu-item notia-pill-menu-more',
+			attr: { type: 'button', role: 'menuitem', tabindex: '-1' },
+		});
+		const moreIcon = more.createSpan({ cls: 'notia-block-menu-icon' });
+		setIcon(moreIcon, 'more-horizontal');
+		more.createSpan({
+			cls: 'notia-block-menu-label', text: this.t('pillMenuMore'),
+		});
+		more.addEventListener('click', () => {
+			this.closePillColorMenu();
+			pill.dispatchEvent(new MouseEvent('contextmenu', {
+				bubbles: true, cancelable: true, view: win,
+				clientX: x, clientY: y, button: 2, shiftKey: true,
+			}));
+		});
+		}
+		// Anchor at the cursor, clamped into the viewport.
+		const rect = panel.getBoundingClientRect();
+		const left = Math.max(8, Math.min(x, win.innerWidth - rect.width - 8));
+		const top = Math.max(8, Math.min(y, win.innerHeight - rect.height - 8));
+		root.setCssProps({ left: `${left}px`, top: `${top}px` });
+		const onPointer = (evt: PointerEvent): void => {
+			if (!(evt.target as Element | null)?.closest?.('.notia-pill-menu')) {
+				this.closePillColorMenu();
+			}
+		};
+		const onKey = (evt: KeyboardEvent): void => {
+			if (evt.key === 'Escape') {
+				evt.preventDefault();
+				this.closePillColorMenu(true);
+				return;
+			}
+			if (evt.key === 'Enter') {
+				const focused = doc.activeElement as HTMLElement | null;
+				if (focused?.closest?.('.notia-pill-menu')) {
+					evt.preventDefault();
+					focused.click();
+				}
+				return;
+			}
+			if (evt.key === ' ') {
+				// Native buttons activate Space on keyup; clicking on
+				// keydown opens the native menu (More row) only for
+				// the keyup to close it again. Swallow keydown and
+				// activate in onKeyUp below.
+				if (doc.activeElement?.closest?.('.notia-pill-menu')) {
+					evt.preventDefault();
+				}
+				return;
+			}
+			const swatches = Array.from(
+				panel.querySelectorAll<HTMLButtonElement>('.notia-block-menu-swatch'));
+			const buttons = Array.from(
+				panel.querySelectorAll<HTMLButtonElement>('button'));
+			if (evt.key === 'Tab') {
+				evt.preventDefault();
+				if (!buttons.length) return;
+				const idx = buttons.indexOf(
+					doc.activeElement as HTMLButtonElement);
+				const delta = evt.shiftKey ? -1 : 1;
+				const next = idx < 0 ? 0
+					: (idx + delta + buttons.length) % buttons.length;
+				buttons[next]?.focus();
+				return;
+			}
+			if (evt.key !== 'ArrowDown' && evt.key !== 'ArrowUp'
+				&& evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight'
+				&& evt.key !== 'Home' && evt.key !== 'End') return;
+			evt.preventDefault();
+			if (!swatches.length) return;
+			if (evt.key === 'Home') {
+				swatches[0]?.focus();
+				return;
+			}
+			if (evt.key === 'End') {
+				swatches[swatches.length - 1]?.focus();
+				return;
+			}
+			// Five columns of swatches: left/right step one, up/down
+			// step a whole row, wrapping at the ends.
+			const columns = 5;
+			const idx = swatches.indexOf(
+				doc.activeElement as HTMLButtonElement);
+			const delta = evt.key === 'ArrowLeft' ? -1
+				: evt.key === 'ArrowRight' ? 1
+					: evt.key === 'ArrowUp' ? -columns : columns;
+			const next = idx < 0
+				? (delta > 0 ? 0 : swatches.length - 1)
+				: (idx + delta + swatches.length) % swatches.length;
+			swatches[next]?.focus();
+		};
+		const onKeyUp = (evt: KeyboardEvent): void => {
+			if (evt.key !== ' ') return;
+			const focused = doc.activeElement as HTMLElement | null;
+			if (focused?.closest?.('.notia-pill-menu')) {
+				evt.preventDefault();
+				// The More row opens Obsidian's native menu during
+				// this click; keep the keyup from reaching it, or
+				// the native menu treats Space as its own activation
+				// and closes instantly.
+				evt.stopImmediatePropagation();
+				focused.click();
+			}
+		};
+		const onScroll = (): void => this.closePillColorMenu();
+		doc.addEventListener('pointerdown', onPointer, true);
+		doc.addEventListener('keydown', onKey, true);
+		doc.addEventListener('keyup', onKeyUp, true);
+		win.addEventListener('resize', onScroll);
+		this.pillMenuCleanup = () => {
+			doc.removeEventListener('pointerdown', onPointer, true);
+			doc.removeEventListener('keydown', onKey, true);
+			doc.removeEventListener('keyup', onKeyUp, true);
+			win.removeEventListener('resize', onScroll);
+		};
+		const initial = panel.querySelector<HTMLElement>(
+			'.notia-block-menu-swatch.is-active',
+		) ?? panel.querySelector<HTMLElement>('button');
+		initial?.focus();
+	}
+
+	private async setPillColor(
+		property: string, value: string, colour: PillColor | null,
+	): Promise<void> {
+		const key = pillColorKey(property, value);
+		if (colour) this.settings.pillColors[key] = colour;
+		else delete this.settings.pillColors[key];
+		await this.saveSettings();
+		this.queueScan('pills');
+	}
+
+	/** Clear every custom pill colour; returns how many were removed. */
+	async clearPillColors(): Promise<number> {
+		const count = Object.keys(this.settings.pillColors).length;
+		if (!count) return 0;
+		this.settings.pillColors = {};
+		await this.saveSettings();
+		this.queueScan('pills');
+		return count;
+	}
+
 	private colourPillAs(el: Element, colour: string): void {
 		if (!this.settings.propertyPills) return;
 		el.addClass('notia-pill');
@@ -1315,19 +1576,36 @@ export default class NotiaPlugin extends Plugin {
 		}
 	}
 
-	private colourPill(el: Element, value: string): void {
-		this.colourPillAs(el, pillColorForValue(value));
+	private colourPill(el: Element, value: string, property = ''): void {
+		this.colourPillAs(el, property
+			? resolvePillColor(this.settings.pillColors, property, value)
+			: pillColorForValue(value));
+		if (property && el.instanceOf(HTMLElement)) {
+			el.dataset.notiaPillProperty = property;
+			el.dataset.notiaPillValue = value.trim();
+		}
 	}
 
 	/** Tags hash by name into the nine pastels, everywhere they appear. */
-	private colourTag(el: Element, name: string): void {
-		this.colourPillAs(el, tagColorForName(name));
+	private colourTag(el: Element, name: string, property = ''): void {
+		const override = property
+			? this.settings.pillColors[pillColorKey(property, name)]
+			: undefined;
+		this.colourPillAs(el, override ?? tagColorForName(name));
+		if (property && el.instanceOf(HTMLElement)) {
+			el.dataset.notiaPillProperty = property;
+			el.dataset.notiaPillValue = name.trim();
+		}
 	}
 
 	/** Remove pill colouring (recycled virtual rows, cleared values). */
 	private uncolourPill(el: Element): void {
 		el.removeClass('notia-pill');
 		el.removeClass('notia-hashtag');
+		if (el.instanceOf(HTMLElement)) {
+			delete el.dataset.notiaPillProperty;
+			delete el.dataset.notiaPillValue;
+		}
 		for (const name of PILL_COLORS) el.removeClass(`notia-pill--${name}`);
 	}
 
@@ -1414,7 +1692,7 @@ export default class NotiaPlugin extends Plugin {
 				row.querySelectorAll('.multi-select-pill').forEach((pill) => {
 					const value = pill.querySelector('.multi-select-pill-content')
 						?.textContent ?? pill.textContent ?? '';
-					if (value.trim()) this.colourTag(pill, value);
+					if (value.trim()) this.colourTag(pill, value, key);
 					else this.uncolourPill(pill);
 				});
 				return;
@@ -1426,14 +1704,14 @@ export default class NotiaPlugin extends Plugin {
 				row.querySelectorAll('.multi-select-pill').forEach((pill) => {
 					const value = pill.querySelector('.multi-select-pill-content')
 						?.textContent ?? pill.textContent ?? '';
-					if (value.trim()) this.colourPill(pill, value);
+					if (value.trim()) this.colourPill(pill, value, key);
 					else this.uncolourPill(pill);
 				});
 			}
 			if (isSelectKey(key)) {
 				row.querySelectorAll('.metadata-input-longtext').forEach((el) => {
 					const value = el.textContent?.trim() ?? '';
-					if (value) this.colourPill(el, value);
+					if (value) this.colourPill(el, value, key);
 					else this.uncolourPill(el);
 				});
 			}
@@ -1469,7 +1747,7 @@ export default class NotiaPlugin extends Plugin {
 				cell.querySelectorAll('.tag, .multi-select-pill').forEach((tag) => {
 					const value = tag.querySelector('.multi-select-pill-content')
 						?.textContent ?? tag.textContent ?? '';
-					if (value.trim()) this.colourTag(tag, value);
+					if (value.trim()) this.colourTag(tag, value, key);
 					else this.uncolourPill(tag);
 				});
 				return;
@@ -1481,7 +1759,7 @@ export default class NotiaPlugin extends Plugin {
 				cell.querySelectorAll('.multi-select-pill').forEach((pill) => {
 					const value = pill.querySelector('.multi-select-pill-content')
 						?.textContent ?? pill.textContent ?? '';
-					if (value.trim()) this.colourPill(pill, value);
+					if (value.trim()) this.colourPill(pill, value, key);
 					else this.uncolourPill(pill);
 				});
 			}
@@ -1490,7 +1768,7 @@ export default class NotiaPlugin extends Plugin {
 					'.metadata-input-longtext, .bases-cards-line, .bases-kanban-card-line',
 				).forEach((el) => {
 					const value = el.textContent?.trim() ?? '';
-					if (value) this.colourPill(el, value);
+					if (value) this.colourPill(el, value, key);
 					else this.uncolourPill(el);
 				});
 			}
@@ -3232,6 +3510,7 @@ export default class NotiaPlugin extends Plugin {
 			indent?: boolean;
 			disabled?: boolean;
 			checked?: boolean;
+			danger?: boolean;
 			submenu?: 'callout' | 'color' | 'heading';
 			onClick?: () => void;
 		}
@@ -3241,6 +3520,7 @@ export default class NotiaPlugin extends Plugin {
 			const item = parent.createEl('button', {
 				cls: 'notia-block-menu-item'
 					+ (options.indent ? ' is-indent' : '')
+					+ (options.danger ? ' is-danger' : '')
 					+ (options.disabled ? ' is-disabled' : ''),
 				attr: {
 					type: 'button', role: 'menuitem', tabindex: '-1',
@@ -3555,7 +3835,8 @@ export default class NotiaPlugin extends Plugin {
 		});
 		addSeparator(panel);
 
-		// ── Turn into ──────────────────────────────────────────────
+		// ── Turn into (expanded by default, Kimi's call; the panel
+		// caps at viewport height and scrolls instead) ──
 		const turnBody = addSection(
 			panel, this.t('turnIntoGroup'), true,
 		);
@@ -3698,7 +3979,7 @@ export default class NotiaPlugin extends Plugin {
 		};
 		addItem(panel, {
 			icon: 'trash', label: this.t('blockDelete'),
-			shortcut: 'Del',
+			shortcut: 'Del', danger: true,
 			onClick: deleteBlock,
 		});
 
@@ -5670,6 +5951,24 @@ class NotiaSettingTab extends PluginSettingTab {
 						},
 					},
 					toggle('propertyPills', 'propertyPillsDesc', 'propertyPills', true),
+				{
+					name: t('pillColorsClear'),
+					desc: t('pillColorsClearDesc'),
+					visible: () => this.plugin.settings.propertyPills,
+					disabled: () =>
+						Object.keys(this.plugin.settings.pillColors).length === 0,
+					action: () => {
+						const plugin = this.plugin;
+						void plugin.clearPillColors().then((count) => {
+							if (count > 0) {
+								new Notice(plugin.t('pillColorsCleared', {
+									count: String(count),
+								}));
+							}
+							this.refreshSettingsUi(true);
+						});
+					},
+				},
 					toggle('pageCover', 'pageCoverDesc', 'pageCover', true),
 					toggle('pageIcon', 'pageIconDesc', 'pageIcon', true),
 					toggle('sidebarNewPage', 'sidebarNewPageDesc',
@@ -5900,6 +6199,25 @@ class NotiaSettingTab extends PluginSettingTab {
 					await plugin.applySettings();
 				}));
 		toggle('propertyPills', 'propertyPillsDesc', 'propertyPills');
+		if (plugin.settings.propertyPills) {
+			const hasColors = Object.keys(plugin.settings.pillColors).length > 0;
+			new Setting(containerEl)
+				.setName(t('pillColorsClear'))
+				.setDesc(t('pillColorsClearDesc'))
+				.setDisabled(!hasColors)
+				.addButton((button) => button
+					.setButtonText(t('pillColorsClearButton'))
+					.setDisabled(!hasColors)
+					.onClick(async () => {
+						const cleared = await plugin.clearPillColors();
+						if (cleared > 0) {
+							new Notice(plugin.t('pillColorsCleared', {
+								count: String(cleared),
+							}));
+						}
+						this.legacyRedisplay();
+					}));
+		}
 		toggle('pageCover', 'pageCoverDesc', 'pageCover');
 		toggle('pageIcon', 'pageIconDesc', 'pageIcon');
 		toggle('sidebarNewPage', 'sidebarNewPageDesc', 'sidebarNewPage');
